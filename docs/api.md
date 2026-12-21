@@ -39,6 +39,8 @@ Device PATCH `config` is the complete editable object: `{hardware,mode,ddp,outpu
 
 An element segment may set `reverse: true` to assign its lowest logical index to its last usable physical pixel. Skipped indexes refer to the physical segment even when reversed. An omitted `reverse` field means ascending physical order.
 
+Optional element `geometry: { "type": "circular", "columns": 20, "levels": 47 }` describes logical pixels arranged in evenly spaced columns around a circle. `columns * levels` must equal `pixelCount`. Logical index `column * levels + level` identifies a pixel, where level 0 is the base, increasing levels move upward, and columns increase clockwise from above. Column indexes wrap around the circle. Geometry is independent of the number of controllers and physical segments.
+
 Example override:
 
 ```json

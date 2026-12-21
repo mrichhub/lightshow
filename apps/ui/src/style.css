@@ -604,6 +604,58 @@ legend {
 	accent-color: #a4ebcb;
 }
 
+.layout-editor {
+	border: 1px solid #3b4855;
+	border-radius: 5px;
+	padding: 14px;
+	margin-bottom: 20px;
+}
+
+.layout-editor summary {
+	cursor: pointer;
+	font-weight: 600;
+}
+
+.layout-editor .form-grid {
+	margin-top: 16px;
+}
+
+.layout-preview {
+	overflow-x: auto;
+	background: #101821;
+	border-radius: 5px;
+	padding: 10px;
+}
+
+.layout-preview-columns {
+	display: flex;
+	gap: 4px;
+	width: max-content;
+	min-width: 100%;
+}
+
+.layout-preview-string {
+	flex: 1;
+	min-width: 15px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 2px;
+	font-size: 10px;
+	color: #a1b3bf;
+}
+
+.layout-pixel {
+	width: 8px;
+	height: 6px;
+	border-radius: 2px;
+	background: #82d9b5;
+}
+
+.layout-pixel.skipped {
+	background: #29343e;
+}
+
 .secret {
 	border: 1px solid #46554f;
 	background: #1d3028;

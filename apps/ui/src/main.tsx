@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
+import { generateCircularLayout, type CircularLayoutInput } from "@lightshow/models"
 import type {
 	Device,
 	DeviceStatus,
@@ -730,6 +731,169 @@ function Devices({ snapshot, run }: Work) {
 
 const blankElement: Element = { id: "", name: "", pixelCount: 1, segments: [] }
 
+function CircularLayoutEditor({
+	draft,
+	devices,
+	onGenerate,
+}: {
+	draft: Element
+	devices: Device[]
+	onGenerate: (layout: ReturnType<typeof generateCircularLayout>) => void
+}) {
+	const first = draft.segments[0]
+	const [deviceId, setDeviceId] = useState(first?.deviceId ?? devices[0]?.deviceId ?? "")
+	const [input, setInput] = useState<CircularLayoutInput>({
+		outputIndex: first?.outputIndex ?? 0,
+		startPixel: first?.startPixel ?? 0,
+		columns: draft.geometry?.columns ?? 20,
+		pixelsPerString: draft.geometry ? (first?.physicalPixelCount ?? draft.geometry.levels) : 50,
+		skippedAtBase: draft.geometry ? (first?.skippedPixels.length ?? 0) : 3,
+		alternate: draft.geometry ? !!first?.reverse !== !!draft.segments[1]?.reverse : true,
+		firstReversed: first?.reverse ?? false,
+	})
+	const device = devices.find((d) => d.deviceId === deviceId)
+	let layout: ReturnType<typeof generateCircularLayout> | undefined
+	let error = "Choose a controller with an available output."
+
+	if (device) {
+		try {
+			layout = generateCircularLayout(device.config, input)
+		} catch (e) {
+			error = (e as Error).message
+		}
+	}
+
+	return (
+		<details className="layout-editor">
+			<summary>Generate circular string layout</summary>
+			<div className="form-grid">
+				<Field label="Layout controller">
+					<select
+						value={deviceId}
+						onChange={(e) => {
+							setDeviceId(e.target.value)
+							setInput({ ...input, outputIndex: 0, startPixel: 0 })
+						}}
+					>
+						<option value="">Select controller</option>
+						{devices.map((d) => (
+							<option key={d.deviceId} value={d.deviceId}>
+								{d.name} · {d.deviceId}
+							</option>
+						))}
+					</select>
+				</Field>
+				<Field label="Layout output">
+					<select
+						value={input.outputIndex}
+						onChange={(e) =>
+							setInput({ ...input, outputIndex: Number(e.target.value) })
+						}
+					>
+						{device?.config.outputs.map((out, i) => (
+							<option key={out.id} value={i}>
+								Output {i} · GPIO {out.gpio} · {out.pixelCount} pixels
+							</option>
+						))}
+					</select>
+				</Field>
+				{(
+					[
+						["startPixel", "First physical pixel"],
+						["columns", "Number of strings"],
+						["pixelsPerString", "Physical pixels per string"],
+						["skippedAtBase", "Skipped pixels at base"],
+					] as const
+				).map(([key, label]) => (
+					<Field key={key} label={label}>
+						<input
+							type="number"
+							value={input[key]}
+							onChange={(e) => setInput({ ...input, [key]: Number(e.target.value) })}
+						/>
+					</Field>
+				))}
+				<Field label="First string direction">
+					<select
+						value={input.firstReversed ? "down" : "up"}
+						onChange={(e) =>
+							setInput({ ...input, firstReversed: e.target.value === "down" })
+						}
+					>
+						<option value="up">Bottom to top</option>
+						<option value="down">Top to bottom</option>
+					</select>
+				</Field>
+				<div className="checks">
+					<label>
+						<input
+							type="checkbox"
+							checked={input.alternate}
+							onChange={(e) => setInput({ ...input, alternate: e.target.checked })}
+						/>
+						Alternate string direction
+					</label>
+				</div>
+			</div>
+			{layout ? (
+				<>
+					<p className="small">
+						{layout.geometry.columns} strings × {layout.geometry.levels} usable levels ·{" "}
+						{layout.pixelCount} logical / {input.columns * input.pixelsPerString}{" "}
+						physical pixels
+					</p>
+					<div
+						className="layout-preview"
+						aria-label="Unwrapped circular string layout, clockwise from left to right"
+					>
+						<div className="layout-preview-columns">
+							{layout.segments.map((s, column) => (
+								<div className="layout-preview-string" key={column}>
+									<span>{column}</span>
+									<span
+										aria-label={s.reverse ? "Top to bottom" : "Bottom to top"}
+									>
+										{s.reverse ? "↓" : "↑"}
+									</span>
+									{Array.from({ length: s.physicalPixelCount }, (_, row) => {
+										const relative = s.reverse
+											? row
+											: s.physicalPixelCount - 1 - row
+										const skipped = s.skippedPixels.includes(relative)
+
+										return (
+											<span
+												key={row}
+												className={
+													skipped
+														? "layout-pixel skipped"
+														: "layout-pixel"
+												}
+												title={`Physical pixel ${s.startPixel + relative}${skipped ? " (skipped)" : ""}`}
+											/>
+										)
+									})}
+								</div>
+							))}
+						</div>
+					</div>
+					<p className="muted small">
+						Top to base, columns clockwise. Dark pixels are skipped. The last column
+						wraps back to column 0.
+					</p>
+					<button type="button" onClick={() => onGenerate(layout!)}>
+						Generate segments
+					</button>
+				</>
+			) : (
+				<p className="muted small" role="status">
+					{error}
+				</p>
+			)}
+		</details>
+	)
+}
+
 function Elements({ snapshot, run }: Work) {
 	const [draft, setDraft] = useState<Element>(blankElement)
 	const [editing, setEditing] = useState(false)
@@ -819,7 +983,61 @@ function Elements({ snapshot, run }: Work) {
 								}
 							/>
 						</Field>
+						<Field label="Geometry">
+							<select
+								value={draft.geometry?.type ?? "linear"}
+								onChange={(e) =>
+									setDraft({
+										...draft,
+										geometry:
+											e.target.value === "circular"
+												? {
+														type: "circular",
+														columns: 2,
+														levels: Math.max(
+															1,
+															Math.floor(draft.pixelCount / 2),
+														),
+													}
+												: undefined,
+									})
+								}
+							>
+								<option value="linear">Linear</option>
+								<option value="circular">Circular columns</option>
+							</select>
+						</Field>
+						{draft.geometry &&
+							(["columns", "levels"] as const).map((key) => (
+								<Field
+									key={key}
+									label={
+										key === "columns" ? "Geometry columns" : "Geometry levels"
+									}
+								>
+									<input
+										type="number"
+										min={key === "columns" ? 2 : 1}
+										value={draft.geometry![key]}
+										onChange={(e) =>
+											setDraft({
+												...draft,
+												geometry: {
+													...draft.geometry!,
+													[key]: Number(e.target.value),
+												},
+											})
+										}
+									/>
+								</Field>
+							))}
 					</div>
+					<CircularLayoutEditor
+						key={editing ? draft.id : "new"}
+						draft={draft}
+						devices={snapshot.devices}
+						onGenerate={(layout) => setDraft({ ...draft, ...layout })}
+					/>
 					{draft.segments.map((s, i) => (
 						<fieldset key={i}>
 							<legend>Segment {i + 1}</legend>
@@ -857,6 +1075,7 @@ function Elements({ snapshot, run }: Work) {
 								))}
 								<Field label="Skipped indexes within segment (comma separated)">
 									<input
+										key={`${draft.id}:${s.skippedPixels.join(",")}`}
 										defaultValue={s.skippedPixels.join(",")}
 										onBlur={(e) =>
 											segment(i, {

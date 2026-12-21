@@ -2,6 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
 	compileMappings,
+	generateCircularLayout,
 	defaultConfig,
 	validateConfig,
 	classifyHealth,
@@ -151,6 +152,59 @@ test("reversed segments preserve logical range, physical skips and output offset
 	assert.throws(() => compileMappings([a], [e]), /Logical overlap/)
 	e.segments[1]!.elementStartPixel = 4
 	assert.throws(() => compileMappings([a], [e]), /Logical overlap or boundary/)
+})
+
+test("circular tree layout generates twenty consistently oriented strings and sixty skips", () => {
+	const d = defaultConfig("ABC123", "wt32-eth01")
+	d.outputs[0]!.pixelCount = 1000
+	const input = {
+		outputIndex: 0,
+		startPixel: 0,
+		columns: 20,
+		pixelsPerString: 50,
+		skippedAtBase: 3,
+		alternate: true,
+		firstReversed: false,
+	}
+	const layout = generateCircularLayout(d, input)
+	const e: Element = { id: "tree", name: "Christmas Tree", ...layout }
+	const compiled = compileMappings([d], [e])
+
+	assert.deepEqual(layout.geometry, { type: "circular", columns: 20, levels: 47 })
+	assert.equal(layout.pixelCount, 940)
+	assert.equal(compiled.skipped.get(d.deviceId)!.length, 60)
+
+	for (let column = 0; column < 20; column++) {
+		const base = column * 50
+		const logical = column * 47
+		const reversed = column % 2 === 1
+		const mapping = compiled.mappings[column]!.links
+
+		assert.equal(mapping.length, 47)
+		assert.equal(
+			mapping.find((link) => link.logical === logical)!.physical,
+			base + (reversed ? 46 : 3),
+		)
+		assert.equal(
+			mapping.find((link) => link.logical === logical + 46)!.physical,
+			base + (reversed ? 0 : 49),
+		)
+		assert.deepEqual(
+			layout.segments[column]!.skippedPixels,
+			reversed ? [47, 48, 49] : [0, 1, 2],
+		)
+	}
+
+	assert.throws(() => generateCircularLayout(d, { ...input, startPixel: 1 }), /range/)
+	assert.throws(() => generateCircularLayout(d, { ...input, skippedAtBase: 50 }), /usable/)
+	assert.throws(() => generateCircularLayout(d, { ...input, columns: 21 }), /range/)
+	assert.throws(
+		() => compileMappings([d], [{ ...e, geometry: { ...layout.geometry, levels: 48 } }]),
+		/Geometry dimensions/,
+	)
+
+	const reversed = generateCircularLayout(d, { ...input, firstReversed: true, alternate: false })
+	assert.ok(reversed.segments.every((s) => s.reverse && s.skippedPixels[0] === 47))
 })
 
 test("heartbeat freshness and operational health are independent", () => {

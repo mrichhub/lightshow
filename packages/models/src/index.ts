@@ -71,17 +71,88 @@ export const SegmentSchema = Type.Object(
 	{ additionalProperties: false },
 )
 
+export const CircularGeometrySchema = Type.Object(
+	{
+		type: Type.Literal("circular"),
+		columns: integer(2, 32768),
+		levels: integer(1, 32768),
+	},
+	{ additionalProperties: false },
+)
+
+export type CircularGeometry = Static<typeof CircularGeometrySchema>
+
 export const ElementSchema = Type.Object(
 	{
 		id: Id,
 		name: Type.String({ minLength: 1, maxLength: 100 }),
 		pixelCount: integer(1, 32768),
 		segments: Type.Array(SegmentSchema, { minItems: 1, maxItems: 64 }),
+		geometry: Type.Optional(CircularGeometrySchema),
 	},
 	{ additionalProperties: false },
 )
 
 export type Element = Static<typeof ElementSchema>
+
+export type CircularLayoutInput = {
+	outputIndex: number
+	startPixel: number
+	columns: number
+	pixelsPerString: number
+	skippedAtBase: number
+	alternate: boolean
+	firstReversed: boolean
+}
+
+export function generateCircularLayout(
+	device: DeviceConfig,
+	input: CircularLayoutInput,
+): Pick<Element, "pixelCount" | "segments"> & { geometry: CircularGeometry } {
+	const { outputIndex, startPixel, columns, pixelsPerString, skippedAtBase } = input
+	const out = device.outputs[outputIndex]
+	const levels = pixelsPerString - skippedAtBase
+
+	if (
+		![outputIndex, startPixel, columns, pixelsPerString, skippedAtBase].every(
+			Number.isInteger,
+		) ||
+		!out ||
+		startPixel < 0 ||
+		columns < 2 ||
+		columns > 64 ||
+		skippedAtBase < 0 ||
+		levels < 1 ||
+		startPixel + columns * pixelsPerString > out.pixelCount
+	)
+		throw new Error(
+			"Layout requires 2–64 strings, usable pixels on each string and a range within the output",
+		)
+
+	const segments = Array.from({ length: columns }, (_, column) => {
+		const reverse =
+			input.alternate && column % 2 === 1 ? !input.firstReversed : input.firstReversed
+
+		return {
+			deviceId: device.deviceId,
+			outputIndex,
+			startPixel: startPixel + column * pixelsPerString,
+			physicalPixelCount: pixelsPerString,
+			elementStartPixel: column * levels,
+			skippedPixels: Array.from(
+				{ length: skippedAtBase },
+				(_, i) => (reverse ? levels : 0) + i,
+			),
+			reverse,
+		}
+	})
+
+	return {
+		pixelCount: columns * levels,
+		segments,
+		geometry: { type: "circular", columns, levels },
+	}
+}
 
 export const Color = Type.String({ pattern: "^#[0-9a-fA-F]{6}$" })
 
@@ -279,6 +350,9 @@ export function compileMappings(
 	for (const el of elements) {
 		if (!Value.Check(ElementSchema, el) || elementIds.has(el.id))
 			throw new Error("Invalid or duplicate element")
+
+		if (el.geometry && el.geometry.columns * el.geometry.levels !== el.pixelCount)
+			throw new Error(`Geometry dimensions must match logical pixel count: ${el.id}`)
 
 		elementIds.add(el.id)
 
