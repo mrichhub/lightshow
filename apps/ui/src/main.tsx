@@ -1329,6 +1329,25 @@ function Scenes({ snapshot, run }: Work) {
 										</select>
 									</Field>
 								)}
+								{effect.type === "rainbow" && (
+									<div className="checks">
+										<label>
+											<input
+												type="checkbox"
+												checked={effect.params.smoothRed ?? false}
+												onChange={(e) =>
+													update(i, {
+														params: {
+															...effect.params,
+															smoothRed: e.target.checked,
+														},
+													})
+												}
+											/>
+											Smooth red transition
+										</label>
+									</div>
+								)}
 								{["chase", "spiral", "snowfall"].includes(effect.type) && (
 									<Field
 										label={

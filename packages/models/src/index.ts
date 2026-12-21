@@ -192,6 +192,7 @@ export const EffectSchema = Type.Object(
 					]),
 				),
 				turns: Type.Optional(integer(1, 16)),
+				smoothRed: Type.Optional(Type.Boolean()),
 			},
 			{ additionalProperties: false },
 		),

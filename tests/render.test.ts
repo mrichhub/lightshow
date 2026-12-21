@@ -81,6 +81,43 @@ test("all six effects produce bounded RGB pixels and deterministic flicker", () 
 	assert.deepEqual([...a], [255, 255, 255])
 })
 
+test("rainbow smoothing eases both sides of red and preserves other hue sectors", () => {
+	const params = { durationMs: 6000 }
+	const render = compileEffect({ type: "rainbow", targets: ["tree"], params })
+	const smooth = compileEffect({
+		type: "rainbow",
+		targets: ["tree"],
+		params: { ...params, smoothRed: true },
+	})
+	const pixel = new Uint8Array(3)
+	const rgb = (effect: ReturnType<typeof compileEffect>, time: number) => {
+		effect(pixel, time)
+		return [...pixel]
+	}
+
+	assert.deepEqual(rgb(smooth, 0), [255, 0, 0])
+	assert.deepEqual(rgb(smooth, 5900), [255, 0, 5])
+	assert.deepEqual(rgb(smooth, 6000), [255, 0, 0])
+	assert.deepEqual(rgb(smooth, 6100), [255, 5, 0])
+	assert.deepEqual(rgb(render, 5900), [255, 0, 26])
+	assert.deepEqual(rgb(render, 6100), [255, 25, 0])
+
+	for (let t = 1000; t <= 5000; t += 25) assert.deepEqual(rgb(smooth, t), rgb(render, t))
+
+	const geometry = { type: "circular", columns: 2, levels: 2 } as const
+	const spatial = compileEffect(
+		{
+			type: "rainbow",
+			targets: ["tree"],
+			params: { ...params, direction: "clockwise", smoothRed: true },
+		},
+		geometry,
+	)
+	const pixels = new Uint8Array(12)
+	spatial(pixels, 100)
+	assert.deepEqual([...pixels.subarray(0, 6)], [255, 0, 5, 255, 0, 5])
+})
+
 test("tree bands illuminate the same height around all strings and rotate clockwise", () => {
 	const d = defaultConfig("ABC123", "wt32-eth01")
 	d.outputs[0]!.pixelCount = 1000

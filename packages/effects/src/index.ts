@@ -36,6 +36,7 @@ export function compileEffect(effect: Effect, geometry?: CircularGeometry): Rend
 	const max = effect.params.maxBrightness ?? 1
 	const width = effect.params.width ?? (effect.type === "snowfall" ? 1 : 5)
 	const seed = effect.params.seed ?? 1
+	const smoothRed = effect.params.smoothRed ?? false
 	const spatial = requiresCircularGeometry(effect) ? geometry : undefined
 	const direction = effect.params.direction
 	const horizontal =
@@ -102,7 +103,10 @@ export function compileEffect(effect: Effect, geometry?: CircularGeometry): Rend
 					(positions
 						? wrap(positions[i]! / axisLength - phase, 1)
 						: (i / count + phase) % 1) * 6
-				const x = 255 * (1 - Math.abs((h % 2) - 1))
+				const blend = 1 - Math.abs((h % 2) - 1)
+				const redTransition = smoothRed && (h < 1 || h >= 5)
+				// Ease near zero while matching the linear ramp's slope at yellow and magenta.
+				const x = 255 * (redTransition ? blend * blend * (2 - blend) : blend)
 
 				r = h < 1 || h >= 5 ? 255 : h < 2 || h >= 4 ? x : 0
 				g = h < 1 ? x : h < 3 ? 255 : h < 4 ? x : 0
