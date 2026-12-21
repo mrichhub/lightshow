@@ -12,6 +12,7 @@ import { Simulator } from "../../apps/esp-simulator/src/simulator.js"
 import { encodeFrame } from "../../packages/ddp/src/index.js"
 import { tokenHash } from "../../packages/models/src/security.js"
 import type { DeviceConfig, Element, Scene } from "../../packages/models/src/index.js"
+import { generateCircularLayout } from "../../packages/models/src/index.js"
 
 const enabled = process.env.LIGHTSHOW_INTEGRATION === "1"
 
@@ -425,6 +426,77 @@ test(
 				await until(() => sim!.receiver!.pixels[2] === 255, "Output override not applied")
 				assert.deepEqual([...sim!.receiver!.pixels.subarray(12, 15)], [0, 0, 0])
 				await request("/show/overrides", "PUT", [])
+			},
+		)
+
+		await t.test(
+			"circular geometry, reversed segments and spatial scenes round-trip through API and DDP",
+			async () => {
+				const element: Element = {
+					id: elementId,
+					name: "Circular integration element",
+					...generateCircularLayout(config, {
+						outputIndex: 0,
+						startPixel: 0,
+						columns: 2,
+						pixelsPerString: 50,
+						skippedAtBase: 3,
+						alternate: true,
+						firstReversed: false,
+					}),
+				}
+				const scene: Scene = {
+					id: sceneId,
+					name: "Circular integration scene",
+					effects: [
+						{
+							type: "gradient",
+							targets: [elementId],
+							params: { color: "#ff0000", color2: "#0000ff" },
+						},
+					],
+				}
+				assert.equal((await request("/scenes/" + sceneId, "PATCH", scene)).r.status, 400)
+				assert.equal(
+					(
+						await request("/elements/" + elementId, "PATCH", {
+							...element,
+							geometry: { ...element.geometry, levels: 48 },
+						})
+					).r.status,
+					400,
+				)
+				const saved = await request("/elements/" + elementId, "PATCH", element)
+				assert.equal(saved.r.status, 200)
+				assert.deepEqual(saved.data.geometry, element.geometry)
+				assert.deepEqual(saved.data.segments, element.segments)
+				assert.equal((await request("/scenes/" + sceneId, "PATCH", scene)).r.status, 200)
+				assert.equal(
+					(
+						await request("/elements/" + elementId, "PATCH", {
+							...element,
+							geometry: undefined,
+						})
+					).r.status,
+					400,
+				)
+				assert.equal(
+					(await request("/scenes/" + sceneId + "/activate", "POST")).r.status,
+					200,
+				)
+
+				const rgb = (p: number) => [...sim!.receiver!.pixels.subarray(p * 3, p * 3 + 3)]
+
+				await until(
+					() =>
+						rgb(3)[0] === 255 &&
+						rgb(49)[2] === 255 &&
+						rgb(50)[2] === 255 &&
+						rgb(96)[0] === 255,
+					"Spatial gradient did not map consistently across reversed strings",
+				)
+
+				for (const p of [0, 1, 2, 97, 98, 99]) assert.deepEqual(rgb(p), [0, 0, 0])
 			},
 		)
 

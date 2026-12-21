@@ -1,6 +1,10 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
-import { generateCircularLayout, type CircularLayoutInput } from "@lightshow/models"
+import {
+	generateCircularLayout,
+	requiresCircularGeometry,
+	type CircularLayoutInput,
+} from "@lightshow/models"
 import type {
 	Device,
 	DeviceStatus,
@@ -1260,7 +1264,10 @@ function Scenes({ snapshot, run }: Work) {
 									<select
 										value={effect.type}
 										onChange={(e) =>
-											update(i, { type: e.target.value as Effect["type"] })
+											update(i, {
+												type: e.target.value as Effect["type"],
+												params: { ...effect.params, direction: undefined },
+											})
 										}
 									>
 										{[
@@ -1270,11 +1277,121 @@ function Scenes({ snapshot, run }: Work) {
 											"chase",
 											"rainbow",
 											"flicker",
+											"gradient",
+											"spiral",
+											"snowfall",
 										].map((type) => (
 											<option key={type}>{type}</option>
 										))}
 									</select>
 								</Field>
+								{["chase", "rainbow", "gradient", "spiral"].includes(
+									effect.type,
+								) && (
+									<Field label="Direction">
+										<select
+											value={
+												effect.params.direction ??
+												(effect.type === "gradient"
+													? "up"
+													: effect.type === "spiral"
+														? "clockwise"
+														: "")
+											}
+											onChange={(e) =>
+												update(i, {
+													params: {
+														...effect.params,
+														direction: (e.target.value ||
+															undefined) as Effect["params"]["direction"],
+													},
+												})
+											}
+										>
+											{(effect.type === "chase" ||
+												effect.type === "rainbow") && (
+												<option value="">Logical pixel order</option>
+											)}
+											{effect.type !== "gradient" && (
+												<>
+													<option value="clockwise">Clockwise</option>
+													<option value="counterclockwise">
+														Counterclockwise
+													</option>
+												</>
+											)}
+											{effect.type !== "spiral" && (
+												<>
+													<option value="up">Up</option>
+													<option value="down">Down</option>
+												</>
+											)}
+										</select>
+									</Field>
+								)}
+								{["chase", "spiral", "snowfall"].includes(effect.type) && (
+									<Field
+										label={
+											effect.type === "snowfall"
+												? "Snow trail length (levels)"
+												: "Band width"
+										}
+									>
+										<input
+											type="number"
+											min="1"
+											max="32768"
+											value={
+												effect.params.width ??
+												(effect.type === "snowfall" ? 1 : 5)
+											}
+											onChange={(e) =>
+												update(i, {
+													params: {
+														...effect.params,
+														width: Number(e.target.value),
+													},
+												})
+											}
+										/>
+									</Field>
+								)}
+								{effect.type === "spiral" && (
+									<Field label="Spiral turns">
+										<input
+											type="number"
+											min="1"
+											max="16"
+											value={effect.params.turns ?? 1}
+											onChange={(e) =>
+												update(i, {
+													params: {
+														...effect.params,
+														turns: Number(e.target.value),
+													},
+												})
+											}
+										/>
+									</Field>
+								)}
+								{effect.type === "snowfall" && (
+									<Field label="Snowfall seed">
+										<input
+											type="number"
+											min="0"
+											max="2147483647"
+											value={effect.params.seed ?? 1}
+											onChange={(e) =>
+												update(i, {
+													params: {
+														...effect.params,
+														seed: Number(e.target.value),
+													},
+												})
+											}
+										/>
+									</Field>
+								)}
 								<Field label="Color">
 									<input
 										type="color"
@@ -1286,7 +1403,7 @@ function Scenes({ snapshot, run }: Work) {
 										}
 									/>
 								</Field>
-								<Field label="Second color (fade)">
+								<Field label="Second color (fade / gradient)">
 									<input
 										type="color"
 										value={effect.params.color2 ?? "#000000"}
@@ -1351,12 +1468,22 @@ function Scenes({ snapshot, run }: Work) {
 								</Field>
 							</div>
 							<p className="small">Target elements</p>
+							{requiresCircularGeometry(effect) && (
+								<p className="muted small">
+									This effect requires circular geometry.
+								</p>
+							)}
 							<div className="checks">
 								{snapshot.elements.map((el) => (
 									<label key={el.id}>
 										<input
 											type="checkbox"
 											checked={effect.targets.includes(el.id)}
+											disabled={
+												requiresCircularGeometry(effect) &&
+												!el.geometry &&
+												!effect.targets.includes(el.id)
+											}
 											onChange={(e) =>
 												update(i, {
 													targets: e.target.checked

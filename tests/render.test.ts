@@ -1,7 +1,13 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { Renderer } from "../apps/show-engine/src/renderer.js"
-import { defaultConfig, type Element, type Scene } from "../packages/models/src/index.js"
+import {
+	defaultConfig,
+	generateCircularLayout,
+	type Element,
+	type Scene,
+	type Effect,
+} from "../packages/models/src/index.js"
 import { compileEffect } from "../packages/effects/src/index.js"
 
 test("one composition maps cross-device effects, overrides and black skips", () => {
@@ -73,4 +79,143 @@ test("all six effects produce bounded RGB pixels and deterministic flicker", () 
 	assert.deepEqual([...a], [0, 0, 0])
 	pulse(a, 500)
 	assert.deepEqual([...a], [255, 255, 255])
+})
+
+test("tree bands illuminate the same height around all strings and rotate clockwise", () => {
+	const d = defaultConfig("ABC123", "wt32-eth01")
+	d.outputs[0]!.pixelCount = 1000
+	const e: Element = {
+		id: "tree",
+		name: "Christmas Tree",
+		...generateCircularLayout(d, {
+			outputIndex: 0,
+			startPixel: 0,
+			columns: 20,
+			pixelsPerString: 50,
+			skippedAtBase: 3,
+			alternate: true,
+			firstReversed: false,
+		}),
+	}
+	const effect: Effect = {
+		type: "chase",
+		targets: [e.id],
+		params: { color: "#ff0000", minBrightness: 0, durationMs: 4700, width: 1, direction: "up" },
+	}
+	const scene: Scene = { id: "test", name: "Test", effects: [effect] }
+	const redPixels = (buffer: Buffer) =>
+		Array.from({ length: buffer.length / 3 }, (_, i) => i).filter((i) => buffer[i * 3] === 255)
+	const atHeight = (level: number) =>
+		Array.from(
+			{ length: 20 },
+			(_, column) => column * 50 + (column % 2 ? 46 - level : 3 + level),
+		)
+	const renderer = new Renderer([d], [e], scene)
+
+	assert.deepEqual(redPixels(renderer.frame(0).get(d.deviceId)!), atHeight(0))
+	assert.deepEqual(redPixels(renderer.frame(2300).get(d.deviceId)!), atHeight(23))
+	assert.deepEqual(redPixels(renderer.frame(4600).get(d.deviceId)!), atHeight(46))
+
+	effect.params.direction = "down"
+	const descending = new Renderer([d], [e], scene)
+	assert.deepEqual(redPixels(descending.frame(0).get(d.deviceId)!), atHeight(46))
+
+	effect.params.durationMs = 2000
+	effect.params.direction = "clockwise"
+	const rotating = new Renderer([d], [e], scene)
+	assert.deepEqual(
+		redPixels(rotating.frame(0).get(d.deviceId)!),
+		Array.from({ length: 47 }, (_, i) => i + 3),
+	)
+	assert.deepEqual(
+		redPixels(rotating.frame(100).get(d.deviceId)!),
+		Array.from({ length: 47 }, (_, i) => i + 50),
+	)
+	assert.deepEqual(
+		redPixels(rotating.frame(2000).get(d.deviceId)!),
+		Array.from({ length: 47 }, (_, i) => i + 3),
+	)
+
+	effect.params.direction = "counterclockwise"
+	const counter = new Renderer([d], [e], scene)
+	assert.deepEqual(
+		redPixels(counter.frame(0).get(d.deviceId)!),
+		Array.from({ length: 47 }, (_, i) => i + 950),
+	)
+	assert.deepEqual(
+		redPixels(counter.frame(100).get(d.deviceId)!),
+		Array.from({ length: 47 }, (_, i) => i + 903),
+	)
+})
+
+test("spatial gradient, rainbow, spiral and snowfall render in logical coordinates", () => {
+	const geometry = { type: "circular", columns: 4, levels: 5 } as const
+	const pixels = new Uint8Array(60)
+	const effect: Effect = {
+		type: "gradient",
+		targets: ["tree"],
+		params: { color: "#ff0000", color2: "#0000ff" },
+	}
+	const rgb = (column: number, level: number) => [
+		...pixels.subarray((column * 5 + level) * 3, (column * 5 + level) * 3 + 3),
+	]
+
+	compileEffect(effect, geometry)(pixels, 0)
+
+	for (let column = 0; column < 4; column++) {
+		assert.deepEqual(rgb(column, 0), [255, 0, 0])
+		assert.deepEqual(rgb(column, 2), [128, 0, 128])
+		assert.deepEqual(rgb(column, 4), [0, 0, 255])
+	}
+
+	const rainbow = compileEffect(
+		{ ...effect, type: "rainbow", params: { direction: "clockwise", durationMs: 4000 } },
+		geometry,
+	)
+	rainbow(pixels, 0)
+	const initial = rgb(0, 0)
+	assert.deepEqual(rgb(0, 4), initial)
+	rainbow(pixels, 1000)
+	assert.deepEqual(rgb(1, 0), initial)
+
+	const spiral = compileEffect(
+		{
+			...effect,
+			type: "spiral",
+			params: { color: "#ffffff", minBrightness: 0, width: 1, durationMs: 4000 },
+		},
+		geometry,
+	)
+	spiral(pixels, 0)
+	for (let level = 0; level < 5; level++) assert.deepEqual(rgb(level % 4, level), [255, 255, 255])
+	spiral(pixels, 1000)
+	for (let level = 0; level < 5; level++)
+		assert.deepEqual(rgb((level + 1) % 4, level), [255, 255, 255])
+
+	const snowfall = compileEffect(
+		{
+			...effect,
+			type: "snowfall",
+			params: { color: "#ffffff", minBrightness: 0, durationMs: 5000, seed: 3 },
+		},
+		geometry,
+	)
+	snowfall(pixels, 0)
+	const heads = Array.from(
+		{ length: 4 },
+		(_, column) =>
+			Array.from({ length: 5 }, (_, level) => level).find(
+				(level) => rgb(column, level)[0] === 255,
+			)!,
+	)
+	snowfall(pixels, 1000)
+	for (let column = 0; column < 4; column++)
+		assert.deepEqual(rgb(column, (heads[column]! + 4) % 5), [255, 255, 255])
+	assert.equal(pixels.filter((v) => v === 255).length, 12)
+
+	assert.throws(() => compileEffect(effect), /requires circular/)
+	assert.throws(
+		() => compileEffect({ ...effect, params: { direction: "clockwise" } }, geometry),
+		/incompatible/,
+	)
 })

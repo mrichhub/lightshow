@@ -21,6 +21,7 @@ import {
 	compileMappings,
 	defaultConfig,
 	validateConfig,
+	validateEffectGeometry,
 	type ConfigInput,
 	type DeviceConfig,
 	type Element,
@@ -671,6 +672,15 @@ export async function createApp(db: Db, client: MongoClient, bus: Bus, config: A
 					devices.map((d) => d.config),
 					[...all, el],
 				)
+
+				const scenes = await c.scenes
+					.find({ "effects.targets": el.id }, { session })
+					.toArray()
+
+				for (const scene of scenes)
+					for (const effect of scene.effects)
+						if (effect.targets.includes(el.id))
+							validateEffectGeometry(effect, el.geometry)
 			} catch (e) {
 				fault(400, (e as Error).message)
 			}
@@ -740,11 +750,20 @@ export async function createApp(db: Db, client: MongoClient, bus: Bus, config: A
 						.toArray()
 
 					for (const effect of scene.effects) {
-						if (effect.targets.some((id) => !elements.some((e) => e.id === id)))
-							fault(400, "Unknown effect target")
-
 						if ((effect.params.minBrightness ?? 0) > (effect.params.maxBrightness ?? 1))
 							fault(400, "Brightness bounds are reversed")
+
+						for (const id of effect.targets) {
+							const element = elements.find((e) => e.id === id)
+
+							if (!element) fault(400, "Unknown effect target")
+
+							try {
+								validateEffectGeometry(effect, element.geometry)
+							} catch (e) {
+								fault(400, (e as Error).message)
+							}
+						}
 					}
 
 					if (

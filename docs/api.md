@@ -47,7 +47,9 @@ Example override:
 [{ "elementId": "ghost-1", "color": "#ff6600", "brightness": 0.25, "pixel": 4 }]
 ```
 
-For a physical output use `{deviceId,outputIndex,color,brightness,pixel?}` instead. Exactly one target kind is required. Omit `pixel` to test all target pixels; skipped pixels are still forced black. Scene effects accept `solid`, `pulse`, `fade`, `chase`, `rainbow`, `flicker`, a `targets` array and validated `params` including colors, duration, min/max brightness, width and seed.
+For a physical output use `{deviceId,outputIndex,color,brightness,pixel?}` instead. Exactly one target kind is required. Omit `pixel` to test all target pixels; skipped pixels are still forced black. Scene effects accept `solid`, `pulse`, `fade`, `chase`, `rainbow`, `flicker`, `gradient`, `spiral` and `snowfall`, a `targets` array and validated `params` including colors, duration, min/max brightness, width and seed.
+
+`chase` and `rainbow` accept optional `direction: "clockwise" | "counterclockwise" | "up" | "down"`. Omit direction to retain the original logical-index effect. A directional chase uses `width` in columns or levels. `gradient` blends `color` at the base with `color2` at the top (default direction `up`, or `down` to reverse). `spiral` travels around the circle with `width` in columns, `turns` from 1 to 16 and default direction `clockwise` (or `counterclockwise`). `snowfall` gives each column a deterministic downward-moving flake, using `seed` for starting offsets and `width` for trail length in levels (default 1). Directional and new spatial effects require circular geometry on every target. Geometry cannot be removed while a scene references it through a spatial effect.
 
 SSE events:
 

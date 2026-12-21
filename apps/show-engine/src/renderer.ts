@@ -11,7 +11,7 @@ export class Renderer {
 	readonly physical = new Map<string, Buffer>()
 	readonly logical = new Map<string, Buffer>()
 	private compiled: ReturnType<typeof compileMappings>
-	private effects: { render: RenderEffect; targets: Buffer[] }[] = []
+	private effects: { render: RenderEffect; target: Buffer }[] = []
 	private overrides: {
 		buffer: Buffer
 		rgb: [number, number, number]
@@ -37,17 +37,16 @@ export class Renderer {
 
 		for (const e of elements) this.logical.set(e.id, Buffer.alloc(e.pixelCount * 3))
 
-		for (const effect of scene?.effects ?? [])
-			this.effects.push({
-				render: compileEffect(effect),
-				targets: effect.targets.map((id) => {
-					const b = this.logical.get(id)
+		for (const effect of scene?.effects ?? []) {
+			for (const id of effect.targets) {
+				const element = elements.find((e) => e.id === id)
+				const target = this.logical.get(id)
 
-					if (!b) throw new Error("Unknown effect target")
+				if (!element || !target) throw new Error("Unknown effect target")
 
-					return b
-				}),
-			})
+				this.effects.push({ render: compileEffect(effect, element.geometry), target })
+			}
+		}
 
 		for (const o of overrides) {
 			const rgb = colorRGB(o.color).map((n) => Math.round(n * o.brightness)) as [
@@ -103,7 +102,7 @@ export class Renderer {
 
 		for (const b of this.logical.values()) b.fill(0)
 
-		for (const effect of this.effects) for (const b of effect.targets) effect.render(b, timeMs)
+		for (const effect of this.effects) effect.render(effect.target, timeMs)
 
 		for (const o of this.overrides) if (!o.physical) this.apply(o)
 

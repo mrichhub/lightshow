@@ -1,4 +1,9 @@
-import type { Effect } from "@lightshow/models"
+import {
+	requiresCircularGeometry,
+	validateEffectGeometry,
+	type CircularGeometry,
+	type Effect,
+} from "@lightshow/models"
 
 export type RenderEffect = (pixels: Uint8Array, timeMs: number) => void
 
@@ -17,18 +22,56 @@ function hash(n: number) {
 	return ((n ^ (n >>> 16)) >>> 0) / 4294967295
 }
 
-export function compileEffect(effect: Effect): RenderEffect {
+function wrap(value: number, length: number): number {
+	return ((value % length) + length) % length
+}
+
+export function compileEffect(effect: Effect, geometry?: CircularGeometry): RenderEffect {
+	validateEffectGeometry(effect, geometry)
+
 	const color = colorRGB(effect.params.color)
 	const other = colorRGB(effect.params.color2 ?? "#000000")
 	const duration = effect.params.durationMs ?? 2000
 	const min = effect.params.minBrightness ?? 0.1
 	const max = effect.params.maxBrightness ?? 1
-	const width = effect.params.width ?? 5
+	const width = effect.params.width ?? (effect.type === "snowfall" ? 1 : 5)
 	const seed = effect.params.seed ?? 1
+	const spatial = requiresCircularGeometry(effect) ? geometry : undefined
+	const direction = effect.params.direction
+	const horizontal =
+		direction === "clockwise" || direction === "counterclockwise" || effect.type === "spiral"
+	const backward = direction === "counterclockwise" || direction === "down"
+	const axisLength = spatial ? (horizontal ? spatial.columns : spatial.levels) : 0
+	const positions = spatial
+		? Float64Array.from({ length: spatial.columns * spatial.levels }, (_, i) => {
+				const column = Math.floor(i / spatial.levels)
+				const level = i % spatial.levels
+
+				if (effect.type === "spiral")
+					return (
+						column -
+						((effect.params.turns ?? 1) * level * spatial.columns) /
+							Math.max(1, spatial.levels - 1)
+					)
+
+				const position = horizontal ? column : level
+
+				return backward ? axisLength - 1 - position : position
+			})
+		: undefined
+	const flakeOffsets =
+		spatial && effect.type === "snowfall"
+			? Float64Array.from({ length: spatial.columns }, (_, column) => hash(seed + column))
+			: undefined
 
 	return (pixels, time) => {
 		const phase = (((time % duration) + duration) % duration) / duration
 		const count = pixels.length / 3
+		const chaseLength = positions ? axisLength : count
+		const chaseHead = Math.floor(phase * chaseLength)
+
+		if (positions && positions.length !== count)
+			throw new Error("Geometry dimensions do not match effect buffer")
 
 		for (let i = 0; i < count; i++) {
 			let r = color[0]
@@ -48,18 +91,48 @@ export function compileEffect(effect: Effect): RenderEffect {
 			}
 
 			if (effect.type === "chase")
-				brightness = (i - Math.floor(phase * count) + count) % count < width ? max : min
+				brightness =
+					wrap((positions?.[i] ?? i) - chaseHead, chaseLength) < width ? max : min
 
 			if (effect.type === "flicker")
 				brightness = min + (max - min) * hash(seed + i + Math.floor(time / 60) * 131)
 
 			if (effect.type === "rainbow") {
-				const h = ((i / count + phase) % 1) * 6
+				const h =
+					(positions
+						? wrap(positions[i]! / axisLength - phase, 1)
+						: (i / count + phase) % 1) * 6
 				const x = 255 * (1 - Math.abs((h % 2) - 1))
 
 				r = h < 1 || h >= 5 ? 255 : h < 2 || h >= 4 ? x : 0
 				g = h < 1 ? x : h < 3 ? 255 : h < 4 ? x : 0
 				b = h < 2 ? 0 : h < 3 ? x : h < 5 ? 255 : x
+			}
+
+			if (effect.type === "gradient") {
+				const k = positions![i]! / Math.max(1, axisLength - 1)
+
+				r = r * (1 - k) + other[0] * k
+				g = g * (1 - k) + other[1] * k
+				b = b * (1 - k) + other[2] * k
+			}
+
+			if (effect.type === "spiral")
+				brightness =
+					wrap(positions![i]! - phase * axisLength * (backward ? -1 : 1), axisLength) <
+					width
+						? max
+						: min
+
+			if (effect.type === "snowfall") {
+				const offset = flakeOffsets![Math.floor(i / axisLength)]!
+				const head = axisLength - 1 - Math.floor(wrap(phase + offset, 1) * axisLength)
+				const distance = positions![i]! - head
+
+				brightness =
+					distance >= 0 && distance < width
+						? min + (max - min) * (1 - distance / width)
+						: min
 			}
 
 			pixels[i * 3] = byte(r * brightness)

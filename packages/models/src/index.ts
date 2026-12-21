@@ -159,9 +159,19 @@ export const Color = Type.String({ pattern: "^#[0-9a-fA-F]{6}$" })
 export const EffectSchema = Type.Object(
 	{
 		type: Type.Union(
-			(["solid", "pulse", "fade", "chase", "rainbow", "flicker"] as const).map((v) =>
-				Type.Literal(v),
-			),
+			(
+				[
+					"solid",
+					"pulse",
+					"fade",
+					"chase",
+					"rainbow",
+					"flicker",
+					"gradient",
+					"spiral",
+					"snowfall",
+				] as const
+			).map((v) => Type.Literal(v)),
 		),
 		targets: Type.Array(Id, { minItems: 1, maxItems: 256, uniqueItems: true }),
 		params: Type.Object(
@@ -173,6 +183,15 @@ export const EffectSchema = Type.Object(
 				maxBrightness: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
 				width: Type.Optional(integer(1, 32768)),
 				seed: Type.Optional(integer(0, 2147483647)),
+				direction: Type.Optional(
+					Type.Union([
+						Type.Literal("clockwise"),
+						Type.Literal("counterclockwise"),
+						Type.Literal("up"),
+						Type.Literal("down"),
+					]),
+				),
+				turns: Type.Optional(integer(1, 16)),
 			},
 			{ additionalProperties: false },
 		),
@@ -181,6 +200,35 @@ export const EffectSchema = Type.Object(
 )
 
 export type Effect = Static<typeof EffectSchema>
+
+export function requiresCircularGeometry(effect: Effect): boolean {
+	return (
+		effect.params.direction !== undefined ||
+		effect.type === "gradient" ||
+		effect.type === "spiral" ||
+		effect.type === "snowfall"
+	)
+}
+
+export function validateEffectGeometry(effect: Effect, geometry?: CircularGeometry): void {
+	const direction = effect.params.direction
+	const angular = direction === "clockwise" || direction === "counterclockwise"
+	const vertical = direction === "up" || direction === "down"
+
+	if (
+		direction &&
+		!(
+			effect.type === "chase" ||
+			effect.type === "rainbow" ||
+			(effect.type === "spiral" && angular) ||
+			(effect.type === "gradient" && vertical)
+		)
+	)
+		throw new Error("Direction is incompatible with the effect")
+
+	if (requiresCircularGeometry(effect) && !geometry)
+		throw new Error("Spatial effect requires circular element geometry")
+}
 
 export const SceneSchema = Type.Object(
 	{
