@@ -66,6 +66,7 @@ export const SegmentSchema = Type.Object(
 		physicalPixelCount: integer(1, 8192),
 		elementStartPixel: integer(0, 32767),
 		skippedPixels: Type.Array(integer(0, 8191), { maxItems: 8192, uniqueItems: true }),
+		reverse: Type.Optional(Type.Boolean()),
 	},
 	{ additionalProperties: false },
 )
@@ -301,7 +302,8 @@ export function compileMappings(
 			const base =
 				dev.outputs.slice(0, seg.outputIndex).reduce((n, o) => n + o.pixelCount, 0) +
 				seg.startPixel
-			let logical = seg.elementStartPixel
+			const logicalCount = seg.physicalPixelCount - omitted.size
+			let logicalOffset = 0
 			const links: PixelLink[] = []
 
 			for (let p = 0; p < seg.physicalPixelCount; p++) {
@@ -320,11 +322,16 @@ export function compileMappings(
 					continue
 				}
 
+				const logical =
+					seg.elementStartPixel +
+					(seg.reverse ? logicalCount - 1 - logicalOffset : logicalOffset)
+
 				if (logical >= el.pixelCount || logicalUsed.has(logical))
 					throw new Error(`Logical overlap or boundary: ${el.id}`)
 
 				logicalUsed.add(logical)
-				links.push({ logical: logical++, physical })
+				links.push({ logical, physical })
+				logicalOffset++
 			}
 
 			mappings.push({ elementId: el.id, deviceId: seg.deviceId, links })

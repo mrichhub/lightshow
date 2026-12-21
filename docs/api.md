@@ -37,6 +37,8 @@ Administrator endpoints require the Secure session cookie or an administrative B
 
 Device PATCH `config` is the complete editable object: `{hardware,mode,ddp,outputs}` without generated `deviceId` or `configVersion`. The API increments the version. PATCH element and scene bodies are complete resource definitions, including immutable IDs. All indexes are zero-based and `skippedPixels` is relative to the segment's start. Bounds and overlaps across all configured elements are checked transactionally.
 
+An element segment may set `reverse: true` to assign its lowest logical index to its last usable physical pixel. Skipped indexes refer to the physical segment even when reversed. An omitted `reverse` field means ascending physical order.
+
 Example override:
 
 ```json

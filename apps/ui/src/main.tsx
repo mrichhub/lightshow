@@ -868,6 +868,18 @@ function Elements({ snapshot, run }: Work) {
 										}
 									/>
 								</Field>
+								<div className="checks">
+									<label>
+										<input
+											type="checkbox"
+											checked={s.reverse ?? false}
+											onChange={(e) =>
+												segment(i, { reverse: e.target.checked })
+											}
+										/>
+										Reverse direction
+									</label>
+								</div>
 							</div>
 							<button
 								type="button"

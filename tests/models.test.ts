@@ -105,6 +105,54 @@ test("skips preserve logical indexing, black reservations and cross-device segme
 	assert.throws(() => compileMappings([a, b], [e]))
 })
 
+test("reversed segments preserve logical range, physical skips and output offsets", () => {
+	const a = defaultConfig("ABC123", "esp32dev")
+	a.outputs.push({ ...a.outputs[0]!, id: 1, gpio: 13 })
+	const e: Element = {
+		id: "tree",
+		name: "Tree",
+		pixelCount: 6,
+		segments: [
+			{
+				deviceId: a.deviceId,
+				outputIndex: 0,
+				startPixel: 10,
+				physicalPixelCount: 4,
+				elementStartPixel: 0,
+				skippedPixels: [0],
+			},
+			{
+				deviceId: a.deviceId,
+				outputIndex: 1,
+				startPixel: 5,
+				physicalPixelCount: 5,
+				elementStartPixel: 3,
+				skippedPixels: [1, 4],
+				reverse: true,
+			},
+		],
+	}
+
+	const compiled = compileMappings([a], [e])
+
+	assert.deepEqual(compiled.mappings[0]!.links, [
+		{ physical: 11, logical: 0 },
+		{ physical: 12, logical: 1 },
+		{ physical: 13, logical: 2 },
+	])
+	assert.deepEqual(compiled.mappings[1]!.links, [
+		{ physical: 105, logical: 5 },
+		{ physical: 107, logical: 4 },
+		{ physical: 108, logical: 3 },
+	])
+	assert.deepEqual(compiled.skipped.get(a.deviceId), [10, 106, 109])
+
+	e.segments[1]!.elementStartPixel = 2
+	assert.throws(() => compileMappings([a], [e]), /Logical overlap/)
+	e.segments[1]!.elementStartPixel = 4
+	assert.throws(() => compileMappings([a], [e]), /Logical overlap or boundary/)
+})
+
 test("heartbeat freshness and operational health are independent", () => {
 	const now = Date.now()
 	const s = {

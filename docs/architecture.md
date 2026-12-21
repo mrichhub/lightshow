@@ -14,7 +14,7 @@ An ESP knows only physical outputs and modes. In listening mode it receives a fl
 
 ## Rendering and mappings
 
-Every logical pixel must map exactly once. Physical segment ranges reserve all their pixels, including skips, and cannot overlap another segment. Skips are zero-based relative to their segment, not absolute output indexes. They consume physical range but no logical index. Bounds, duplicate skips, output existence and complete logical coverage are validated when configuration changes. Elements can span outputs and devices.
+Every logical pixel must map exactly once. Physical segment ranges reserve all their pixels, including skips, and cannot overlap another segment. Skips are zero-based relative to their segment, not absolute output indexes. They consume physical range but no logical index. Optional segment reversal maps the usable physical pixels in descending order to the same contiguous logical range. Bounds, duplicate skips, output existence and complete logical coverage are validated when configuration changes. Elements can span outputs and devices.
 
 The engine precompiles lookup tables, effect closures and logical/physical buffers. Each frame clears buffers to black, renders scene effects (later effects replace earlier effects on a shared target), applies logical overrides, maps logical pixels, applies output overrides, then forces skipped pixels black. Pixels outside mapped segments are black except when explicitly testing a whole physical output. Individual-pixel overrides leave the other scene pixels intact. There are no database reads in the frame path.
 
