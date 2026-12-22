@@ -1,6 +1,8 @@
 import {
 	requiresCircularGeometry,
+	spiralDefaults,
 	validateEffectGeometry,
+	validateEffectParams,
 	type CircularGeometry,
 	type Effect,
 } from "@lightshow/models"
@@ -26,7 +28,14 @@ function wrap(value: number, length: number): number {
 	return ((value % length) + length) % length
 }
 
+function smoothstep(value: number): number {
+	const k = Math.max(0, Math.min(1, value))
+
+	return k * k * (3 - 2 * k)
+}
+
 export function compileEffect(effect: Effect, geometry?: CircularGeometry): RenderEffect {
+	validateEffectParams(effect)
 	validateEffectGeometry(effect, geometry)
 
 	const color = colorRGB(effect.params.color)
@@ -43,6 +52,26 @@ export function compileEffect(effect: Effect, geometry?: CircularGeometry): Rend
 		direction === "clockwise" || direction === "counterclockwise" || effect.type === "spiral"
 	const backward = direction === "counterclockwise" || direction === "down"
 	const axisLength = spatial ? (horizontal ? spatial.columns : spatial.levels) : 0
+	const palette =
+		effect.type === "spiral" && effect.params.colors
+			? effect.params.colors.map(colorRGB)
+			: [color]
+	const colorInterval = effect.params.colorIntervalMs ?? spiralDefaults.colorIntervalMs
+	const colorTransition = effect.params.colorTransitionMs ?? spiralDefaults.colorTransitionMs
+	const edgeFade = Math.min(
+		width * (effect.params.edgeFade ?? spiralDefaults.edgeFade),
+		Math.max(0, (axisLength - width) / 2),
+	)
+	const spiralDepths =
+		spatial && effect.type === "spiral" && palette.length > 1
+			? Float64Array.from(
+					{ length: spatial.columns * spatial.levels },
+					(_, i) =>
+						(spatial.levels - 1 - (i % spatial.levels)) /
+						Math.max(1, spatial.levels - 1),
+				)
+			: undefined
+	const transitionSpan = spatial?.levels === 1 ? 1 : 2
 	const positions = spatial
 		? Float64Array.from({ length: spatial.columns * spatial.levels }, (_, i) => {
 				const column = Math.floor(i / spatial.levels)
@@ -70,14 +99,18 @@ export function compileEffect(effect: Effect, geometry?: CircularGeometry): Rend
 		const count = pixels.length / 3
 		const chaseLength = positions ? axisLength : count
 		const chaseHead = Math.floor(phase * chaseLength)
+		const cycle = palette.length > 1 ? Math.max(0, Math.floor(time / colorInterval)) : 0
+		const from = palette[Math.max(0, cycle - 1) % palette.length]!
+		const to = palette[cycle % palette.length]!
+		const progress = (time - cycle * colorInterval) / colorTransition
 
 		if (positions && positions.length !== count)
 			throw new Error("Geometry dimensions do not match effect buffer")
 
 		for (let i = 0; i < count; i++) {
-			let r = color[0]
-			let g = color[1]
-			let b = color[2]
+			let r = from[0]
+			let g = from[1]
+			let b = from[2]
 			let brightness = max
 
 			if (effect.type === "pulse")
@@ -121,12 +154,34 @@ export function compileEffect(effect: Effect, geometry?: CircularGeometry): Rend
 				b = b * (1 - k) + other[2] * k
 			}
 
-			if (effect.type === "spiral")
-				brightness =
-					wrap(positions![i]! - phase * axisLength * (backward ? -1 : 1), axisLength) <
-					width
-						? max
-						: min
+			if (effect.type === "spiral") {
+				const offset = wrap(
+					positions![i]! - phase * axisLength * (backward ? -1 : 1),
+					axisLength,
+				)
+
+				if (edgeFade > 0) {
+					// Measure around the ribbon center so both feathered edges wrap seamlessly.
+					const distance = Math.abs(
+						wrap(offset - width / 2 + axisLength / 2, axisLength) - axisLength / 2,
+					)
+
+					brightness =
+						min +
+						(max - min) * smoothstep((width / 2 + edgeFade - distance) / (2 * edgeFade))
+				} else {
+					brightness = offset < width ? max : min
+				}
+
+				if (spiralDepths && from !== to) {
+					// The fade takes half the transition time, with its arrival delayed toward the base.
+					const k = smoothstep(transitionSpan * progress - spiralDepths[i]!)
+
+					r = r * (1 - k) + to[0] * k
+					g = g * (1 - k) + to[1] * k
+					b = b * (1 - k) + to[2] * k
+				}
+			}
 
 			if (effect.type === "snowfall") {
 				const offset = flakeOffsets![Math.floor(i / axisLength)]!

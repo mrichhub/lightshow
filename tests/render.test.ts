@@ -219,7 +219,7 @@ test("spatial gradient, rainbow, spiral and snowfall render in logical coordinat
 		{
 			...effect,
 			type: "spiral",
-			params: { color: "#ffffff", minBrightness: 0, width: 1, durationMs: 4000 },
+			params: { color: "#ffffff", minBrightness: 0, width: 1, durationMs: 4000, edgeFade: 0 },
 		},
 		geometry,
 	)
@@ -255,4 +255,114 @@ test("spatial gradient, rainbow, spiral and snowfall render in logical coordinat
 		() => compileEffect({ ...effect, params: { direction: "clockwise" } }, geometry),
 		/incompatible/,
 	)
+})
+
+test("spiral colors sweep down the tree and repeat on the scene timeline", () => {
+	const geometry = { type: "circular", columns: 8, levels: 5 } as const
+	const pixels = new Uint8Array(geometry.columns * geometry.levels * 3)
+	const effect: Effect = {
+		type: "spiral",
+		targets: ["tree"],
+		params: { colors: ["#ff0000", "#0000ff", "#00ff00"], width: 8 },
+	}
+	const render = compileEffect(effect, geometry)
+	const atHeight = (level: number) => [...pixels.subarray(level * 3, level * 3 + 3)]
+
+	render(pixels, 29999)
+	assert.deepEqual(atHeight(4), [255, 0, 0])
+	render(pixels, 30000)
+	assert.deepEqual(atHeight(4), [255, 0, 0])
+	render(pixels, 32500)
+	assert.deepEqual(atHeight(4), [128, 0, 128])
+	assert.deepEqual(atHeight(2), [255, 0, 0])
+	render(pixels, 35000)
+	assert.deepEqual(atHeight(4), [0, 0, 255])
+	assert.deepEqual(atHeight(2), [128, 0, 128])
+	assert.deepEqual(atHeight(0), [255, 0, 0])
+
+	for (let column = 1; column < geometry.columns; column++)
+		assert.deepEqual(pixels.subarray(column * 15, column * 15 + 15), pixels.subarray(0, 15))
+
+	render(pixels, 37500)
+	assert.deepEqual(atHeight(0), [128, 0, 128])
+	render(pixels, 40000)
+	assert.deepEqual(atHeight(0), [0, 0, 255])
+	render(pixels, 70000)
+	assert.deepEqual(atHeight(0), [0, 255, 0])
+	render(pixels, 100000)
+	assert.deepEqual(atHeight(0), [255, 0, 0])
+
+	// Recompiling or rendering out of time order preserves the scene's color phase.
+	render(pixels, 35000)
+	assert.deepEqual(atHeight(2), [128, 0, 128])
+
+	const recompiled = new Uint8Array(pixels.length)
+
+	compileEffect(effect, geometry)(recompiled, 35000)
+	assert.deepEqual(recompiled, pixels)
+})
+
+test("spiral edge fading is symmetric, wraps around the tree and preserves rotation", () => {
+	const geometry = { type: "circular", columns: 12, levels: 1 } as const
+	const pixels = new Uint8Array(36)
+	const params = { color: "#ffffff", minBrightness: 0.2, width: 4, durationMs: 12000 }
+	const render = compileEffect({ type: "spiral", targets: ["tree"], params }, geometry)
+	const brightness = (column: number) => pixels[column * 3]
+
+	render(pixels, 0)
+	assert.equal(brightness(0), 153)
+	assert.equal(brightness(4), 153)
+	assert.equal(brightness(2), 255)
+	assert.equal(brightness(11), 51)
+	render(pixels, 500)
+	assert.equal(brightness(0), brightness(5))
+	assert.equal(brightness(1), brightness(4))
+	assert.ok(brightness(0)! > 51 && brightness(0)! < 153)
+	assert.ok(brightness(1)! > 153 && brightness(1)! < 255)
+	render(pixels, 1000)
+	assert.equal(brightness(1), 153)
+	assert.equal(brightness(3), 255)
+
+	const counter = compileEffect(
+		{ type: "spiral", targets: ["tree"], params: { ...params, direction: "counterclockwise" } },
+		geometry,
+	)
+	counter(pixels, 1000)
+	assert.equal(brightness(11), 153)
+	assert.equal(brightness(1), 255)
+})
+
+test("spiral palette changes keep the brightness pattern and rotation phase intact", () => {
+	const geometry = { type: "circular", columns: 20, levels: 47 } as const
+	const params = { color: "#ffffff", width: 5, durationMs: 3700, turns: 2 }
+	const count = geometry.columns * geometry.levels * 3
+	const white = new Uint8Array(count)
+	const colored = new Uint8Array(count)
+
+	for (const direction of ["clockwise", "counterclockwise"] as const) {
+		const reference = compileEffect(
+			{ type: "spiral", targets: ["tree"], params: { ...params, direction } },
+			geometry,
+		)
+		const effect: Effect = {
+			type: "spiral",
+			targets: ["tree"],
+			params: {
+				...params,
+				direction,
+				colors: ["#ff0000", "#0000ff"],
+				colorIntervalMs: 2000,
+				colorTransitionMs: 1000,
+			},
+		}
+		const render = compileEffect(effect, geometry)
+
+		for (const time of [0, 1999, 2000, 2250, 2500, 2750, 3000, 4000, 4500, 5000]) {
+			reference(white, time)
+			render(colored, time)
+
+			for (let i = 0; i < count; i += 3)
+				assert.ok(Math.abs(colored[i]! + colored[i + 2]! - white[i]!) <= 1)
+		}
+	}
 })

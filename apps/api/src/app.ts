@@ -22,6 +22,7 @@ import {
 	defaultConfig,
 	validateConfig,
 	validateEffectGeometry,
+	validateEffectParams,
 	type ConfigInput,
 	type DeviceConfig,
 	type Element,
@@ -752,6 +753,12 @@ export async function createApp(db: Db, client: MongoClient, bus: Bus, config: A
 					for (const effect of scene.effects) {
 						if ((effect.params.minBrightness ?? 0) > (effect.params.maxBrightness ?? 1))
 							fault(400, "Brightness bounds are reversed")
+
+						try {
+							validateEffectParams(effect)
+						} catch (e) {
+							fault(400, (e as Error).message)
+						}
 
 						for (const id of effect.targets) {
 							const element = elements.find((e) => e.id === id)

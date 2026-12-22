@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client"
 import {
 	generateCircularLayout,
 	requiresCircularGeometry,
+	spiralDefaults,
 	type CircularLayoutInput,
 } from "@lightshow/models"
 import type {
@@ -1167,6 +1168,89 @@ function Elements({ snapshot, run }: Work) {
 	)
 }
 
+function SpiralSettings({
+	params,
+	update,
+}: {
+	params: Effect["params"]
+	update: (params: Effect["params"]) => void
+}) {
+	const colors = params.colors ?? [params.color ?? "#ffffff"]
+	const setColors = (colors: string[]) => update({ colors, color: colors[0] })
+
+	return (
+		<fieldset>
+			<legend>Spiral colors</legend>
+			<p className="muted small">Colors rotate in order, fading from the top to the base.</p>
+			<div className="form-grid">
+				{colors.map((color, index) => (
+					<div key={index}>
+						<Field label={`Color ${index + 1}`}>
+							<input
+								type="color"
+								value={color}
+								onChange={(e) =>
+									setColors(
+										colors.map((c, i) => (i === index ? e.target.value : c)),
+									)
+								}
+							/>
+						</Field>
+						{colors.length > 1 && (
+							<button
+								type="button"
+								aria-label={`Remove color ${index + 1}`}
+								onClick={() => setColors(colors.filter((_, i) => i !== index))}
+							>
+								Remove
+							</button>
+						)}
+					</div>
+				))}
+			</div>
+			<div className="form-grid">
+				<button
+					type="button"
+					disabled={colors.length >= 16}
+					onClick={() => setColors([...colors, colors[colors.length - 1]!])}
+				>
+					+ Add color
+				</button>
+			</div>
+			<div className="form-grid">
+				<Field label="Change color every (seconds)">
+					<input
+						type="number"
+						required
+						min="0.05"
+						max="3600"
+						step="0.001"
+						value={(params.colorIntervalMs ?? spiralDefaults.colorIntervalMs) / 1000}
+						onChange={(e) =>
+							update({ colorIntervalMs: Math.round(Number(e.target.value) * 1000) })
+						}
+					/>
+				</Field>
+				<Field label="Top-to-bottom transition (seconds)">
+					<input
+						type="number"
+						required
+						min="0.05"
+						max={(params.colorIntervalMs ?? spiralDefaults.colorIntervalMs) / 1000}
+						step="0.001"
+						value={
+							(params.colorTransitionMs ?? spiralDefaults.colorTransitionMs) / 1000
+						}
+						onChange={(e) =>
+							update({ colorTransitionMs: Math.round(Number(e.target.value) * 1000) })
+						}
+					/>
+				</Field>
+			</div>
+		</fieldset>
+	)
+}
+
 function Scenes({ snapshot, run }: Work) {
 	const [draft, setDraft] = useState<Scene>({ id: "", name: "", effects: [] })
 	const [editing, setEditing] = useState(false)
@@ -1376,22 +1460,44 @@ function Scenes({ snapshot, run }: Work) {
 									</Field>
 								)}
 								{effect.type === "spiral" && (
-									<Field label="Spiral turns">
-										<input
-											type="number"
-											min="1"
-											max="16"
-											value={effect.params.turns ?? 1}
-											onChange={(e) =>
-												update(i, {
-													params: {
-														...effect.params,
-														turns: Number(e.target.value),
-													},
-												})
-											}
-										/>
-									</Field>
+									<>
+										<Field label="Spiral turns">
+											<input
+												type="number"
+												min="1"
+												max="16"
+												value={effect.params.turns ?? 1}
+												onChange={(e) =>
+													update(i, {
+														params: {
+															...effect.params,
+															turns: Number(e.target.value),
+														},
+													})
+												}
+											/>
+										</Field>
+										<Field label="Ribbon edge fade (%)">
+											<input
+												type="number"
+												min="0"
+												max="50"
+												step="1"
+												value={Math.round(
+													(effect.params.edgeFade ??
+														spiralDefaults.edgeFade) * 100,
+												)}
+												onChange={(e) =>
+													update(i, {
+														params: {
+															...effect.params,
+															edgeFade: Number(e.target.value) / 100,
+														},
+													})
+												}
+											/>
+										</Field>
+									</>
 								)}
 								{effect.type === "snowfall" && (
 									<Field label="Snowfall seed">
@@ -1411,32 +1517,45 @@ function Scenes({ snapshot, run }: Work) {
 										/>
 									</Field>
 								)}
-								<Field label="Color">
-									<input
-										type="color"
-										value={effect.params.color ?? "#ff6600"}
-										onChange={(e) =>
-											update(i, {
-												params: { ...effect.params, color: e.target.value },
-											})
-										}
-									/>
-								</Field>
-								<Field label="Second color (fade / gradient)">
-									<input
-										type="color"
-										value={effect.params.color2 ?? "#000000"}
-										onChange={(e) =>
-											update(i, {
-												params: {
-													...effect.params,
-													color2: e.target.value,
-												},
-											})
-										}
-									/>
-								</Field>
-								<Field label="Duration (milliseconds)">
+								{effect.type !== "spiral" && (
+									<>
+										<Field label="Color">
+											<input
+												type="color"
+												value={effect.params.color ?? "#ff6600"}
+												onChange={(e) =>
+													update(i, {
+														params: {
+															...effect.params,
+															color: e.target.value,
+														},
+													})
+												}
+											/>
+										</Field>
+										<Field label="Second color (fade / gradient)">
+											<input
+												type="color"
+												value={effect.params.color2 ?? "#000000"}
+												onChange={(e) =>
+													update(i, {
+														params: {
+															...effect.params,
+															color2: e.target.value,
+														},
+													})
+												}
+											/>
+										</Field>
+									</>
+								)}
+								<Field
+									label={
+										effect.type === "spiral"
+											? "Rotation duration (milliseconds)"
+											: "Duration (milliseconds)"
+									}
+								>
 									<input
 										type="number"
 										min="50"
@@ -1486,6 +1605,14 @@ function Scenes({ snapshot, run }: Work) {
 									/>
 								</Field>
 							</div>
+							{effect.type === "spiral" && (
+								<SpiralSettings
+									params={effect.params}
+									update={(params) =>
+										update(i, { params: { ...effect.params, ...params } })
+									}
+								/>
+							)}
 							<p className="small">Target elements</p>
 							{requiresCircularGeometry(effect) && (
 								<p className="muted small">

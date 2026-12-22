@@ -1,11 +1,15 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { Value } from "@sinclair/typebox/value"
 import {
 	compileMappings,
 	generateCircularLayout,
 	defaultConfig,
 	validateConfig,
 	classifyHealth,
+	EffectSchema,
+	validateEffectParams,
+	type Effect,
 	type Element,
 	type DeviceStatus,
 } from "../packages/models/src/index.js"
@@ -220,4 +224,39 @@ test("heartbeat freshness and operational health are independent", () => {
 	assert.equal(classifyHealth(s, now + 12000).connectivity, "offline")
 	s.lastError = "output stalled"
 	assert.equal(classifyHealth(s, now).health, "warning")
+})
+
+test("spiral palette, edge fade and transition timing are validated", () => {
+	const effect: Effect = {
+		type: "spiral",
+		targets: ["tree"],
+		params: { color: "#ff0000" },
+	}
+
+	assert.ok(Value.Check(EffectSchema, effect))
+	validateEffectParams(effect)
+
+	effect.params = {
+		colors: ["#ff0000", "#0000ff"],
+		colorIntervalMs: 30000,
+		colorTransitionMs: 10000,
+		edgeFade: 0.25,
+	}
+
+	assert.ok(Value.Check(EffectSchema, effect))
+	validateEffectParams(effect)
+
+	for (const patch of [
+		{ colors: [] },
+		{ colors: ["blue"] },
+		{ colors: Array(17).fill("#ff0000") },
+		{ colorIntervalMs: 0 },
+		{ colorTransitionMs: 0 },
+		{ edgeFade: -0.1 },
+		{ edgeFade: 0.6 },
+	])
+		assert.ok(!Value.Check(EffectSchema, { ...effect, params: { ...effect.params, ...patch } }))
+
+	effect.params.colorIntervalMs = 5000
+	assert.throws(() => validateEffectParams(effect), /cannot exceed/)
 })

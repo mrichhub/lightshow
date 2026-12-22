@@ -156,6 +156,12 @@ export function generateCircularLayout(
 
 export const Color = Type.String({ pattern: "^#[0-9a-fA-F]{6}$" })
 
+export const spiralDefaults = {
+	colorIntervalMs: 30000,
+	colorTransitionMs: 10000,
+	edgeFade: 0.25,
+} as const
+
 export const EffectSchema = Type.Object(
 	{
 		type: Type.Union(
@@ -178,6 +184,10 @@ export const EffectSchema = Type.Object(
 			{
 				color: Type.Optional(Color),
 				color2: Type.Optional(Color),
+				colors: Type.Optional(Type.Array(Color, { minItems: 1, maxItems: 16 })),
+				colorIntervalMs: Type.Optional(integer(50, 3600000)),
+				colorTransitionMs: Type.Optional(integer(50, 3600000)),
+				edgeFade: Type.Optional(Type.Number({ minimum: 0, maximum: 0.5 })),
 				durationMs: Type.Optional(integer(50, 3600000)),
 				minBrightness: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
 				maxBrightness: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
@@ -201,6 +211,15 @@ export const EffectSchema = Type.Object(
 )
 
 export type Effect = Static<typeof EffectSchema>
+
+export function validateEffectParams(effect: Effect): void {
+	if (
+		effect.type === "spiral" &&
+		(effect.params.colorTransitionMs ?? spiralDefaults.colorTransitionMs) >
+			(effect.params.colorIntervalMs ?? spiralDefaults.colorIntervalMs)
+	)
+		throw new Error("Color transition duration cannot exceed the color change interval")
+}
 
 export function requiresCircularGeometry(effect: Effect): boolean {
 	return (

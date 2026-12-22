@@ -497,6 +497,39 @@ test(
 				)
 
 				for (const p of [0, 1, 2, 97, 98, 99]) assert.deepEqual(rgb(p), [0, 0, 0])
+
+				const spiral: Scene = {
+					...scene,
+					effects: [
+						{
+							type: "spiral",
+							targets: [elementId],
+							params: {
+								colors: ["#ff0000", "#0000ff"],
+								colorIntervalMs: 30000,
+								colorTransitionMs: 10000,
+								edgeFade: 0.25,
+							},
+						},
+					],
+				}
+				const before = await request("/show")
+				const updated = await request("/scenes/" + sceneId, "PATCH", spiral)
+
+				assert.equal(updated.r.status, 200)
+				assert.deepEqual(updated.data, spiral)
+
+				const list = await request("/scenes")
+				const scenes = list.data as unknown as Scene[]
+
+				assert.deepEqual(
+					scenes.find((s) => s.id === sceneId),
+					spiral,
+				)
+				assert.equal((await request("/show")).data.startedAt, before.data.startedAt)
+
+				spiral.effects[0]!.params.colorTransitionMs = 31000
+				assert.equal((await request("/scenes/" + sceneId, "PATCH", spiral)).r.status, 400)
 			},
 		)
 

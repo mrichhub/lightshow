@@ -51,6 +51,8 @@ For a physical output use `{deviceId,outputIndex,color,brightness,pixel?}` inste
 
 `chase` and `rainbow` accept optional `direction: "clockwise" | "counterclockwise" | "up" | "down"`. Omit direction to retain the original logical-index effect. A directional chase uses `width` in columns or levels. `gradient` blends `color` at the base with `color2` at the top (default direction `up`, or `down` to reverse). `spiral` travels around the circle with `width` in columns, `turns` from 1 to 16 and default direction `clockwise` (or `counterclockwise`). `snowfall` gives each column a deterministic downward-moving flake, using `seed` for starting offsets and `width` for trail length in levels (default 1). Directional and new spatial effects require circular geometry on every target. Geometry cannot be removed while a scene references it through a spatial effect.
 
+For `spiral`, optional `colors` contains 1–16 RGB hex colors in playback order. Without a palette, the effect uses `color` as before. A transition begins every `colorIntervalMs` (default 30000) and finishes at the base after `colorTransitionMs` (default 10000). Both values range from 50 to 3600000 ms, and the transition must fit within the interval. The palette repeats using elapsed scene time, independently of the ribbon's `durationMs` rotation period. `edgeFade` specifies the feathering distance on either side of each ribbon edge as a fraction of the band width (0–0.5, default 0.25). Set it to 0 for sharp edges.
+
 For `rainbow`, optional `smoothRed: true` eases the green and blue channel ramps around pure red for installations where that transition appears abrupt. The other hue sectors retain their existing interpolation. The default is `false`.
 
 SSE events:
