@@ -1176,12 +1176,28 @@ function SpiralSettings({
 	update: (params: Effect["params"]) => void
 }) {
 	const colors = params.colors ?? [params.color ?? "#ffffff"]
+	const individualBands = params.colorMode === "bands"
 	const setColors = (colors: string[]) => update({ colors, color: colors[0] })
 
 	return (
 		<fieldset>
 			<legend>Spiral colors</legend>
-			<p className="muted small">Colors rotate in order, fading from the top to the base.</p>
+			<Field label="Color mode">
+				<select
+					value={params.colorMode ?? "transition"}
+					onChange={(e) =>
+						update({ colorMode: e.target.value as Effect["params"]["colorMode"] })
+					}
+				>
+					<option value="transition">Transition between colors</option>
+					<option value="bands">Individual bands</option>
+				</select>
+			</Field>
+			<p className="muted small">
+				{individualBands
+					? "Each color forms its own sharp-edged rotating band. Increase band width to fill the gaps."
+					: "Colors rotate in order, fading from the top to the base."}
+			</p>
 			<div className="form-grid">
 				{colors.map((color, index) => (
 					<div key={index}>
@@ -1217,36 +1233,45 @@ function SpiralSettings({
 					+ Add color
 				</button>
 			</div>
-			<div className="form-grid">
-				<Field label="Change color every (seconds)">
-					<input
-						type="number"
-						required
-						min="0.05"
-						max="3600"
-						step="0.001"
-						value={(params.colorIntervalMs ?? spiralDefaults.colorIntervalMs) / 1000}
-						onChange={(e) =>
-							update({ colorIntervalMs: Math.round(Number(e.target.value) * 1000) })
-						}
-					/>
-				</Field>
-				<Field label="Top-to-bottom transition (seconds)">
-					<input
-						type="number"
-						required
-						min="0.05"
-						max={(params.colorIntervalMs ?? spiralDefaults.colorIntervalMs) / 1000}
-						step="0.001"
-						value={
-							(params.colorTransitionMs ?? spiralDefaults.colorTransitionMs) / 1000
-						}
-						onChange={(e) =>
-							update({ colorTransitionMs: Math.round(Number(e.target.value) * 1000) })
-						}
-					/>
-				</Field>
-			</div>
+			{!individualBands && (
+				<div className="form-grid">
+					<Field label="Change color every (seconds)">
+						<input
+							type="number"
+							required
+							min="0.05"
+							max="3600"
+							step="0.001"
+							value={
+								(params.colorIntervalMs ?? spiralDefaults.colorIntervalMs) / 1000
+							}
+							onChange={(e) =>
+								update({
+									colorIntervalMs: Math.round(Number(e.target.value) * 1000),
+								})
+							}
+						/>
+					</Field>
+					<Field label="Top-to-bottom transition (seconds)">
+						<input
+							type="number"
+							required
+							min="0.05"
+							max={(params.colorIntervalMs ?? spiralDefaults.colorIntervalMs) / 1000}
+							step="0.001"
+							value={
+								(params.colorTransitionMs ?? spiralDefaults.colorTransitionMs) /
+								1000
+							}
+							onChange={(e) =>
+								update({
+									colorTransitionMs: Math.round(Number(e.target.value) * 1000),
+								})
+							}
+						/>
+					</Field>
+				</div>
+			)}
 		</fieldset>
 	)
 }
@@ -1477,26 +1502,29 @@ function Scenes({ snapshot, run }: Work) {
 												}
 											/>
 										</Field>
-										<Field label="Ribbon edge fade (%)">
-											<input
-												type="number"
-												min="0"
-												max="50"
-												step="1"
-												value={Math.round(
-													(effect.params.edgeFade ??
-														spiralDefaults.edgeFade) * 100,
-												)}
-												onChange={(e) =>
-													update(i, {
-														params: {
-															...effect.params,
-															edgeFade: Number(e.target.value) / 100,
-														},
-													})
-												}
-											/>
-										</Field>
+										{effect.params.colorMode !== "bands" && (
+											<Field label="Ribbon edge fade (%)">
+												<input
+													type="number"
+													min="0"
+													max="50"
+													step="1"
+													value={Math.round(
+														(effect.params.edgeFade ??
+															spiralDefaults.edgeFade) * 100,
+													)}
+													onChange={(e) =>
+														update(i, {
+															params: {
+																...effect.params,
+																edgeFade:
+																	Number(e.target.value) / 100,
+															},
+														})
+													}
+												/>
+											</Field>
+										)}
 									</>
 								)}
 								{effect.type === "snowfall" && (

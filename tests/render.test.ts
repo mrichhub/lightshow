@@ -298,7 +298,10 @@ test("spiral colors sweep down the tree and repeat on the scene timeline", () =>
 
 	const recompiled = new Uint8Array(pixels.length)
 
-	compileEffect(effect, geometry)(recompiled, 35000)
+	compileEffect({ ...effect, params: { ...effect.params, colorMode: "transition" } }, geometry)(
+		recompiled,
+		35000,
+	)
 	assert.deepEqual(recompiled, pixels)
 })
 
@@ -365,4 +368,93 @@ test("spiral palette changes keep the brightness pattern and rotation phase inta
 				assert.ok(Math.abs(colored[i]! + colored[i + 2]! - white[i]!) <= 1)
 		}
 	}
+})
+
+test("spiral band colors rotate together without changing color or feathering", () => {
+	const geometry = { type: "circular", columns: 8, levels: 5 } as const
+	const pixels = new Uint8Array(geometry.columns * geometry.levels * 3)
+	const red = [255, 0, 0]
+	const white = [255, 255, 255]
+	const effect: Effect = {
+		type: "spiral",
+		targets: ["tree"],
+		params: {
+			colorMode: "bands",
+			colors: ["#ff0000", "#ffffff"],
+			width: 4,
+			turns: 1,
+			durationMs: 8000,
+			edgeFade: 0.5,
+			colorIntervalMs: 3000,
+			colorTransitionMs: 10000,
+		},
+	}
+	const rgb = (column: number, level: number) => [
+		...pixels.subarray((column * 5 + level) * 3, (column * 5 + level + 1) * 3),
+	]
+
+	for (const direction of ["clockwise", "counterclockwise"] as const) {
+		const render = compileEffect(
+			{ ...effect, params: { ...effect.params, direction } },
+			geometry,
+		)
+
+		for (const time of [0, 500, 1000, 3500, 40000, 41000]) {
+			render(pixels, time)
+
+			const rotation = ((time % 8000) / 1000) * (direction === "clockwise" ? 1 : -1)
+
+			for (let column = 0; column < 8; column++) {
+				for (let level = 0; level < 5; level++) {
+					const offset = (((column - level * 2 - rotation) % 8) + 8) % 8
+
+					assert.deepEqual(rgb(column, level), offset < 4 ? red : white)
+				}
+			}
+		}
+	}
+})
+
+test("spiral band width controls brightness gaps and supports uneven color sectors", () => {
+	const geometry = { type: "circular", columns: 7, levels: 1 } as const
+	const pixels = new Uint8Array(21)
+	const effect: Effect = {
+		type: "spiral",
+		targets: ["tree"],
+		params: {
+			colorMode: "bands",
+			colors: ["#ff0000", "#00ff00", "#0000ff"],
+			width: 1,
+			minBrightness: 0.2,
+		},
+	}
+
+	compileEffect(effect, geometry)(pixels, 0)
+	assert.deepEqual(
+		Array.from({ length: 7 }, (_, column) => [...pixels.subarray(column * 3, column * 3 + 3)]),
+		[
+			[255, 0, 0],
+			[51, 0, 0],
+			[51, 0, 0],
+			[0, 255, 0],
+			[0, 51, 0],
+			[0, 0, 255],
+			[0, 0, 51],
+		],
+	)
+
+	effect.params.width = 10
+	compileEffect(effect, geometry)(pixels, 0)
+	assert.deepEqual(
+		Array.from({ length: 7 }, (_, column) => [...pixels.subarray(column * 3, column * 3 + 3)]),
+		[
+			[255, 0, 0],
+			[255, 0, 0],
+			[255, 0, 0],
+			[0, 255, 0],
+			[0, 255, 0],
+			[0, 0, 255],
+			[0, 0, 255],
+		],
+	)
 })

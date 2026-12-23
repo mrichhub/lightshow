@@ -185,6 +185,9 @@ export const EffectSchema = Type.Object(
 				color: Type.Optional(Color),
 				color2: Type.Optional(Color),
 				colors: Type.Optional(Type.Array(Color, { minItems: 1, maxItems: 16 })),
+				colorMode: Type.Optional(
+					Type.Union([Type.Literal("transition"), Type.Literal("bands")]),
+				),
 				colorIntervalMs: Type.Optional(integer(50, 3600000)),
 				colorTransitionMs: Type.Optional(integer(50, 3600000)),
 				edgeFade: Type.Optional(Type.Number({ minimum: 0, maximum: 0.5 })),
@@ -215,6 +218,7 @@ export type Effect = Static<typeof EffectSchema>
 export function validateEffectParams(effect: Effect): void {
 	if (
 		effect.type === "spiral" &&
+		effect.params.colorMode !== "bands" &&
 		(effect.params.colorTransitionMs ?? spiralDefaults.colorTransitionMs) >
 			(effect.params.colorIntervalMs ?? spiralDefaults.colorIntervalMs)
 	)

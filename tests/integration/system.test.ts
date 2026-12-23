@@ -530,6 +530,19 @@ test(
 
 				spiral.effects[0]!.params.colorTransitionMs = 31000
 				assert.equal((await request("/scenes/" + sceneId, "PATCH", spiral)).r.status, 400)
+
+				spiral.effects[0]!.params.colorMode = "bands"
+				const bands = await request("/scenes/" + sceneId, "PATCH", spiral)
+
+				assert.equal(bands.r.status, 200)
+				assert.deepEqual(bands.data, spiral)
+
+				const withBands = (await request("/scenes")).data as unknown as Scene[]
+
+				assert.deepEqual(
+					withBands.find((s) => s.id === sceneId),
+					spiral,
+				)
 			},
 		)
 

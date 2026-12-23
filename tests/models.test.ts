@@ -250,6 +250,7 @@ test("spiral palette, edge fade and transition timing are validated", () => {
 		{ colors: [] },
 		{ colors: ["blue"] },
 		{ colors: Array(17).fill("#ff0000") },
+		{ colorMode: "unknown" },
 		{ colorIntervalMs: 0 },
 		{ colorTransitionMs: 0 },
 		{ edgeFade: -0.1 },
@@ -258,5 +259,12 @@ test("spiral palette, edge fade and transition timing are validated", () => {
 		assert.ok(!Value.Check(EffectSchema, { ...effect, params: { ...effect.params, ...patch } }))
 
 	effect.params.colorIntervalMs = 5000
+	assert.throws(() => validateEffectParams(effect), /cannot exceed/)
+
+	effect.params.colorMode = "bands"
+	assert.ok(Value.Check(EffectSchema, effect))
+	validateEffectParams(effect)
+
+	effect.params.colorMode = "transition"
 	assert.throws(() => validateEffectParams(effect), /cannot exceed/)
 })

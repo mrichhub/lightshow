@@ -53,6 +53,8 @@ For a physical output use `{deviceId,outputIndex,color,brightness,pixel?}` inste
 
 For `spiral`, optional `colors` contains 1–16 RGB hex colors in playback order. Without a palette, the effect uses `color` as before. A transition begins every `colorIntervalMs` (default 30000) and finishes at the base after `colorTransitionMs` (default 10000). Both values range from 50 to 3600000 ms, and the transition must fit within the interval. The palette repeats using elapsed scene time, independently of the ribbon's `durationMs` rotation period. `edgeFade` specifies the feathering distance on either side of each ribbon edge as a fraction of the band width (0–0.5, default 0.25). Set it to 0 for sharp edges.
 
+`colorMode` defaults to `"transition"`, preserving the behavior above. With `"bands"`, each palette color occupies an equally spaced rotating ribbon. The `width` determines the bright portion of each color's sector, with any remaining pixels at `minBrightness` in that sector's color. When the band width reaches the sector width, adjacent colors fill the tree. The band colors and edges are sharp, and this mode does not use the color transition timing or edge fade settings.
+
 For `rainbow`, optional `smoothRed: true` eases the green and blue channel ramps around pure red for installations where that transition appears abrupt. The other hue sectors retain their existing interpolation. The default is `false`.
 
 SSE events:

@@ -56,6 +56,8 @@ export function compileEffect(effect: Effect, geometry?: CircularGeometry): Rend
 		effect.type === "spiral" && effect.params.colors
 			? effect.params.colors.map(colorRGB)
 			: [color]
+	const individualBands = effect.type === "spiral" && effect.params.colorMode === "bands"
+	const sectorWidth = axisLength / palette.length
 	const colorInterval = effect.params.colorIntervalMs ?? spiralDefaults.colorIntervalMs
 	const colorTransition = effect.params.colorTransitionMs ?? spiralDefaults.colorTransitionMs
 	const edgeFade = Math.min(
@@ -63,7 +65,7 @@ export function compileEffect(effect: Effect, geometry?: CircularGeometry): Rend
 		Math.max(0, (axisLength - width) / 2),
 	)
 	const spiralDepths =
-		spatial && effect.type === "spiral" && palette.length > 1
+		spatial && effect.type === "spiral" && !individualBands && palette.length > 1
 			? Float64Array.from(
 					{ length: spatial.columns * spatial.levels },
 					(_, i) =>
@@ -99,7 +101,7 @@ export function compileEffect(effect: Effect, geometry?: CircularGeometry): Rend
 		const count = pixels.length / 3
 		const chaseLength = positions ? axisLength : count
 		const chaseHead = Math.floor(phase * chaseLength)
-		const cycle = palette.length > 1 ? Math.max(0, Math.floor(time / colorInterval)) : 0
+		const cycle = spiralDepths ? Math.max(0, Math.floor(time / colorInterval)) : 0
 		const from = palette[Math.max(0, cycle - 1) % palette.length]!
 		const to = palette[cycle % palette.length]!
 		const progress = (time - cycle * colorInterval) / colorTransition
@@ -160,7 +162,15 @@ export function compileEffect(effect: Effect, geometry?: CircularGeometry): Rend
 					axisLength,
 				)
 
-				if (edgeFade > 0) {
+				if (individualBands) {
+					const band = Math.min(palette.length - 1, Math.floor(offset / sectorWidth))
+					const bandColor = palette[band]!
+
+					r = bandColor[0]
+					g = bandColor[1]
+					b = bandColor[2]
+					brightness = offset - band * sectorWidth < width ? max : min
+				} else if (edgeFade > 0) {
 					// Measure around the ribbon center so both feathered edges wrap seamlessly.
 					const distance = Math.abs(
 						wrap(offset - width / 2 + axisLength / 2, axisLength) - axisLength / 2,
