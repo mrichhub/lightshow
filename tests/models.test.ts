@@ -268,3 +268,19 @@ test("spiral palette, edge fade and transition timing are validated", () => {
 	effect.params.colorMode = "transition"
 	assert.throws(() => validateEffectParams(effect), /cannot exceed/)
 })
+
+test("sparkle percentage is optional and supports only disjoint-frame densities", () => {
+	const effect: Effect = { type: "solid", targets: ["tree"], params: {} }
+
+	assert.ok(Value.Check(EffectSchema, effect))
+
+	for (const sparklePercent of [0, 0.1, 1, 50]) {
+		effect.params.sparklePercent = sparklePercent
+		assert.ok(Value.Check(EffectSchema, effect))
+	}
+
+	for (const sparklePercent of [-1, 50.1, 100, NaN]) {
+		effect.params.sparklePercent = sparklePercent
+		assert.ok(!Value.Check(EffectSchema, effect))
+	}
+})

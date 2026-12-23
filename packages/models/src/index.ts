@@ -194,6 +194,7 @@ export const EffectSchema = Type.Object(
 				durationMs: Type.Optional(integer(50, 3600000)),
 				minBrightness: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
 				maxBrightness: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+				sparklePercent: Type.Optional(Type.Number({ minimum: 0, maximum: 50 })),
 				width: Type.Optional(integer(1, 32768)),
 				seed: Type.Optional(integer(0, 2147483647)),
 				direction: Type.Optional(

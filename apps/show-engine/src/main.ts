@@ -122,10 +122,12 @@ let sent = 0
 
 let dropped = 0
 
+let frameIndex = 0
+
 function tick() {
 	if (closed) return
 
-	const frames = renderer!.frame(Date.now() - started)
+	const frames = renderer!.frame(Date.now() - started, frameIndex++)
 
 	for (const target of targets) {
 		if (target.busy) {

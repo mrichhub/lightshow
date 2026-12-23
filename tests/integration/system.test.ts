@@ -532,6 +532,7 @@ test(
 				assert.equal((await request("/scenes/" + sceneId, "PATCH", spiral)).r.status, 400)
 
 				spiral.effects[0]!.params.colorMode = "bands"
+				spiral.effects[0]!.params.sparklePercent = 10
 				const bands = await request("/scenes/" + sceneId, "PATCH", spiral)
 
 				assert.equal(bands.r.status, 200)
@@ -543,6 +544,20 @@ test(
 					withBands.find((s) => s.id === sceneId),
 					spiral,
 				)
+
+				await until(() => {
+					let white = 0
+
+					for (let p = 0; p < 100; p++)
+						if (rgb(p).every((channel) => channel === 255)) white++
+
+					return white >= 9 && white <= 10
+				}, "Sparkle did not reach the mapped physical output")
+
+				for (const p of [0, 1, 2, 97, 98, 99]) assert.deepEqual(rgb(p), [0, 0, 0])
+
+				spiral.effects[0]!.params.sparklePercent = 51
+				assert.equal((await request("/scenes/" + sceneId, "PATCH", spiral)).r.status, 400)
 			},
 		)
 

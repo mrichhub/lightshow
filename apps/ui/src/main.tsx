@@ -1195,7 +1195,7 @@ function SpiralSettings({
 			</Field>
 			<p className="muted small">
 				{individualBands
-					? "Each color forms its own sharp-edged rotating band. Increase band width to fill the gaps."
+					? "Each color forms its own rotating band, with a one-pixel blend between colors. Increase band width to fill the gaps."
 					: "Colors rotate in order, fading from the top to the base."}
 			</p>
 			<div className="form-grid">
@@ -1631,6 +1631,26 @@ function Scenes({ snapshot, run }: Work) {
 											})
 										}
 									/>
+								</Field>
+								<Field label="Sparkle (%)">
+									<input
+										type="number"
+										min="0"
+										max="50"
+										step="any"
+										value={effect.params.sparklePercent ?? 0}
+										onChange={(e) =>
+											update(i, {
+												params: {
+													...effect.params,
+													sparklePercent: Number(e.target.value),
+												},
+											})
+										}
+									/>
+									<small className="muted">
+										0 disables. Random white flashes last one frame.
+									</small>
 								</Field>
 							</div>
 							{effect.type === "spiral" && (

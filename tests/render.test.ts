@@ -50,6 +50,18 @@ test("one composition maps cross-device effects, overrides and black skips", () 
 	assert.deepEqual([...result.get(a.deviceId)!.subarray(0, 9)], [0, 0, 255, 0, 0, 0, 0, 0, 255])
 	assert.deepEqual([...result.get(b.deviceId)!.subarray(0, 6)], [0, 255, 0, 255, 0, 0])
 	assert.equal(renderer.frame(25), result)
+
+	scene.effects[0]!.params.sparklePercent = 50
+	const sparkling = new Renderer([a, b], [element], scene, [
+		{ elementId: "ghost", pixel: 2, color: "#00ff00", brightness: 1 },
+	])
+
+	for (let frame = 0; frame < 4; frame++) {
+		const output = sparkling.frame(frame * 25, frame)
+
+		assert.deepEqual([...output.get(a.deviceId)!.subarray(3, 6)], [0, 0, 0])
+		assert.deepEqual([...output.get(b.deviceId)!.subarray(0, 3)], [0, 255, 0])
+	}
 })
 
 test("all six effects produce bounded RGB pixels and deterministic flicker", () => {
@@ -370,11 +382,19 @@ test("spiral palette changes keep the brightness pattern and rotation phase inta
 	}
 })
 
-test("spiral band colors rotate together without changing color or feathering", () => {
+test("spiral bands rotate together with a one-column blend at their shared boundaries", () => {
 	const geometry = { type: "circular", columns: 8, levels: 5 } as const
 	const pixels = new Uint8Array(geometry.columns * geometry.levels * 3)
 	const red = [255, 0, 0]
 	const white = [255, 255, 255]
+	const boundaryColors = new Map([
+		[0, [255, 128, 128]],
+		[0.25, [255, 64, 64]],
+		[3.75, [255, 64, 64]],
+		[4, [255, 128, 128]],
+		[4.25, [255, 191, 191]],
+		[7.75, [255, 191, 191]],
+	])
 	const effect: Effect = {
 		type: "spiral",
 		targets: ["tree"],
@@ -399,7 +419,7 @@ test("spiral band colors rotate together without changing color or feathering", 
 			geometry,
 		)
 
-		for (const time of [0, 500, 1000, 3500, 40000, 41000]) {
+		for (const time of [0, 250, 500, 1000, 3500, 40000, 41000]) {
 			render(pixels, time)
 
 			const rotation = ((time % 8000) / 1000) * (direction === "clockwise" ? 1 : -1)
@@ -408,7 +428,10 @@ test("spiral band colors rotate together without changing color or feathering", 
 				for (let level = 0; level < 5; level++) {
 					const offset = (((column - level * 2 - rotation) % 8) + 8) % 8
 
-					assert.deepEqual(rgb(column, level), offset < 4 ? red : white)
+					assert.deepEqual(
+						rgb(column, level),
+						boundaryColors.get(offset) ?? (offset < 4 ? red : white),
+					)
 				}
 			}
 		}
@@ -429,32 +452,96 @@ test("spiral band width controls brightness gaps and supports uneven color secto
 		},
 	}
 
+	const assertColors = (colors: number[][]) => {
+		for (let column = 0; column < colors.length; column++)
+			for (let channel = 0; channel < 3; channel++)
+				assert.ok(Math.abs(pixels[column * 3 + channel]! - colors[column]![channel]!) <= 1)
+	}
+
 	compileEffect(effect, geometry)(pixels, 0)
-	assert.deepEqual(
-		Array.from({ length: 7 }, (_, column) => [...pixels.subarray(column * 3, column * 3 + 3)]),
-		[
-			[255, 0, 0],
-			[51, 0, 0],
-			[51, 0, 0],
-			[0, 255, 0],
-			[0, 51, 0],
-			[0, 0, 255],
-			[0, 0, 51],
-		],
-	)
+	assertColors([
+		[128, 0, 26],
+		[51, 0, 0],
+		[43, 43, 0],
+		[0, 255, 0],
+		[0, 51, 0],
+		[0, 9, 213],
+		[0, 0, 51],
+	])
 
 	effect.params.width = 10
 	compileEffect(effect, geometry)(pixels, 0)
-	assert.deepEqual(
-		Array.from({ length: 7 }, (_, column) => [...pixels.subarray(column * 3, column * 3 + 3)]),
-		[
-			[255, 0, 0],
-			[255, 0, 0],
-			[255, 0, 0],
-			[0, 255, 0],
-			[0, 255, 0],
-			[0, 0, 255],
-			[0, 0, 255],
-		],
-	)
+	assertColors([
+		[128, 0, 128],
+		[255, 0, 0],
+		[213, 43, 0],
+		[0, 255, 0],
+		[0, 255, 0],
+		[0, 43, 213],
+		[0, 0, 255],
+	])
+})
+
+test("sparkle overlays white for one frame on every effect, including across renderer reloads", () => {
+	const geometry = { type: "circular", columns: 10, levels: 10 } as const
+	const original = new Uint8Array(300)
+	const pixels = new Uint8Array(300)
+	const params = { color: "#ff0000", color2: "#0000ff", minBrightness: 0.2, maxBrightness: 0.6 }
+
+	for (const type of [
+		"solid",
+		"pulse",
+		"fade",
+		"chase",
+		"rainbow",
+		"flicker",
+		"gradient",
+		"spiral",
+		"snowfall",
+	] as const) {
+		const base = compileEffect({ type, targets: ["tree"], params }, geometry)
+		const effect: Effect = { type, targets: ["tree"], params: { ...params, sparklePercent: 6 } }
+		let render = compileEffect(effect, geometry)
+		let previous = new Set<number>()
+
+		for (let frame = 0; frame < 8; frame++) {
+			if (frame === 3) render = compileEffect(effect, geometry)
+
+			const time = frame * 25
+			const flashed = new Set<number>()
+
+			base(original, time)
+			render(pixels, time, frame)
+
+			for (let i = 0; i < 100; i++) {
+				const rgb = pixels.subarray(i * 3, i * 3 + 3)
+
+				if (rgb.every((channel) => channel === 153)) {
+					assert.ok(!previous.has(i))
+					flashed.add(i)
+				} else {
+					assert.deepEqual(rgb, original.subarray(i * 3, i * 3 + 3))
+				}
+			}
+
+			assert.equal(flashed.size, 6)
+			previous = flashed
+		}
+	}
+})
+
+test("a single-pixel effect can sparkle and always restores its original color", () => {
+	const pixels = new Uint8Array(3)
+	const render = compileEffect({
+		type: "solid",
+		targets: ["single"],
+		params: { color: "#ff0000", sparklePercent: 50 },
+	})
+
+	render(pixels, 0)
+	assert.deepEqual([...pixels], [255, 0, 0])
+	render(pixels, 25)
+	assert.deepEqual([...pixels], [255, 255, 255])
+	render(pixels, 50)
+	assert.deepEqual([...pixels], [255, 0, 0])
 })

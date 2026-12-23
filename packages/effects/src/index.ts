@@ -7,7 +7,7 @@ import {
 	type Effect,
 } from "@lightshow/models"
 
-export type RenderEffect = (pixels: Uint8Array, timeMs: number) => void
+export type RenderEffect = (pixels: Uint8Array, timeMs: number, frameIndex?: number) => void
 
 export function colorRGB(hex = "#ffffff"): [number, number, number] {
 	const n = Number.parseInt(hex.slice(1), 16)
@@ -34,6 +34,48 @@ function smoothstep(value: number): number {
 	return k * k * (3 - 2 * k)
 }
 
+function compileSparkle(percent: number, maxBrightness: number, seed: number) {
+	const white = byte(255 * maxBrightness)
+	let order: Uint32Array | undefined
+	let nextFrame = 0
+
+	return (pixels: Uint8Array, frameIndex = nextFrame++) => {
+		const count = pixels.length / 3
+
+		if (order?.length !== count) {
+			order = Uint32Array.from({ length: count }, (_, i) => i)
+
+			// Keep the two alternating groups stable across renderer reloads.
+			for (let i = count - 1; i > 0; i--) {
+				const j = Math.min(i, Math.floor(hash(seed + i) * (i + 1)))
+				const pixel = order[i]!
+
+				order[i] = order[j]!
+				order[j] = pixel
+			}
+		}
+
+		// A pixel belongs to only one group, so it always rests on the following frame.
+		const half = Math.floor(count / 2)
+		const start = frameIndex % 2 === 0 ? 0 : half
+		const end = frameIndex % 2 === 0 ? half : count
+		const expected = ((end - start) * percent) / 50
+		const amount = Math.floor(expected) + Number(Math.random() < expected % 1)
+
+		// Sample without replacement, using stochastic rounding for small elements.
+		for (let i = start; i < start + amount; i++) {
+			const j = i + Math.floor(Math.random() * (end - i))
+			const selected = order[j]!
+
+			order[j] = order[i]!
+			order[i] = selected
+			pixels[selected * 3] = white
+			pixels[selected * 3 + 1] = white
+			pixels[selected * 3 + 2] = white
+		}
+	}
+}
+
 export function compileEffect(effect: Effect, geometry?: CircularGeometry): RenderEffect {
 	validateEffectParams(effect)
 	validateEffectGeometry(effect, geometry)
@@ -45,6 +87,8 @@ export function compileEffect(effect: Effect, geometry?: CircularGeometry): Rend
 	const max = effect.params.maxBrightness ?? 1
 	const width = effect.params.width ?? (effect.type === "snowfall" ? 1 : 5)
 	const seed = effect.params.seed ?? 1
+	const sparklePercent = effect.params.sparklePercent ?? 0
+	const sparkle = sparklePercent > 0 ? compileSparkle(sparklePercent, max, seed) : undefined
 	const smoothRed = effect.params.smoothRed ?? false
 	const spatial = requiresCircularGeometry(effect) ? geometry : undefined
 	const direction = effect.params.direction
@@ -58,6 +102,7 @@ export function compileEffect(effect: Effect, geometry?: CircularGeometry): Rend
 			: [color]
 	const individualBands = effect.type === "spiral" && effect.params.colorMode === "bands"
 	const sectorWidth = axisLength / palette.length
+	const halfMargin = Math.min(1, sectorWidth) / 2
 	const colorInterval = effect.params.colorIntervalMs ?? spiralDefaults.colorIntervalMs
 	const colorTransition = effect.params.colorTransitionMs ?? spiralDefaults.colorTransitionMs
 	const edgeFade = Math.min(
@@ -96,7 +141,7 @@ export function compileEffect(effect: Effect, geometry?: CircularGeometry): Rend
 			? Float64Array.from({ length: spatial.columns }, (_, column) => hash(seed + column))
 			: undefined
 
-	return (pixels, time) => {
+	return (pixels, time, frameIndex) => {
 		const phase = (((time % duration) + duration) % duration) / duration
 		const count = pixels.length / 3
 		const chaseLength = positions ? axisLength : count
@@ -165,11 +210,26 @@ export function compileEffect(effect: Effect, geometry?: CircularGeometry): Rend
 				if (individualBands) {
 					const band = Math.min(palette.length - 1, Math.floor(offset / sectorWidth))
 					const bandColor = palette[band]!
+					const local = offset - band * sectorWidth
 
 					r = bandColor[0]
 					g = bandColor[1]
 					b = bandColor[2]
-					brightness = offset - band * sectorWidth < width ? max : min
+					brightness = local < width ? max : min
+
+					const distance = Math.min(local, sectorWidth - local)
+
+					if (palette.length > 1 && distance < halfMargin) {
+						const previous = local < halfMargin
+						const neighbor = palette[wrap(band + (previous ? -1 : 1), palette.length)]!
+						const neighborBrightness = previous && width < sectorWidth ? min : max
+						const blend = (halfMargin - distance) / (2 * halfMargin)
+
+						r = r * brightness * (1 - blend) + neighbor[0] * neighborBrightness * blend
+						g = g * brightness * (1 - blend) + neighbor[1] * neighborBrightness * blend
+						b = b * brightness * (1 - blend) + neighbor[2] * neighborBrightness * blend
+						brightness = 1
+					}
 				} else if (edgeFade > 0) {
 					// Measure around the ribbon center so both feathered edges wrap seamlessly.
 					const distance = Math.abs(
@@ -208,5 +268,7 @@ export function compileEffect(effect: Effect, geometry?: CircularGeometry): Rend
 			pixels[i * 3 + 1] = byte(g * brightness)
 			pixels[i * 3 + 2] = byte(b * brightness)
 		}
+
+		sparkle?.(pixels, frameIndex)
 	}
 }

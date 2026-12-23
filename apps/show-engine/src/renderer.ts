@@ -97,12 +97,12 @@ export class Renderer {
 		}
 	}
 
-	frame(timeMs: number): Map<string, Buffer> {
+	frame(timeMs: number, frameIndex?: number): Map<string, Buffer> {
 		for (const b of this.physical.values()) b.fill(0)
 
 		for (const b of this.logical.values()) b.fill(0)
 
-		for (const effect of this.effects) effect.render(effect.target, timeMs)
+		for (const effect of this.effects) effect.render(effect.target, timeMs, frameIndex)
 
 		for (const o of this.overrides) if (!o.physical) this.apply(o)
 
