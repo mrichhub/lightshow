@@ -1,7 +1,15 @@
+{
+	# Compose publishes HTTPS over TCP.
+	servers {
+		protocols h1 h2
+	}
+}
+
 {$LIGHTSHOW_HOST:lightshow.home.arpa} {
 	tls {$CADDY_TLS:internal}
 	encode zstd gzip
 	header {
+		Alt-Svc clear
 		X-Content-Type-Options nosniff
 		Referrer-Policy same-origin
 		X-Frame-Options DENY
