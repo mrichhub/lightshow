@@ -653,7 +653,8 @@ test(
 						200,
 					)
 				}
-				const colors = "00ff00".repeat(94)
+				const colors =
+					["00ff00", "ff0000", "ffff00", "0000ff"].join("") + "00ff00".repeat(90)
 				const rgb = (pixel: number) => [
 					...sim!.receiver!.pixels.subarray(pixel * 3, pixel * 3 + 3),
 				]
@@ -776,6 +777,10 @@ test(
 						() => rgb(3)[1] === 255 && rgb(50)[1] === 255,
 						"Guest colors did not reach the simulator",
 					)
+					assert.deepEqual(rgb(3), [0, 255, 0])
+					assert.deepEqual(rgb(4), [255, 0, 0])
+					assert.deepEqual(rgb(5), [255, 255, 0])
+					assert.deepEqual(rgb(6), [0, 0, 255])
 					assert.deepEqual(rgb(0), [0, 0, 0])
 					assert.deepEqual(rgb(99), [0, 0, 0])
 

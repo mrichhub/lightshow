@@ -184,13 +184,13 @@ function useTreeTurn() {
 }
 
 const palette = [
-	{ name: "Red", color: "#ff304f" },
-	{ name: "Orange", color: "#ff8c32" },
-	{ name: "Gold", color: "#ffe05b" },
-	{ name: "Green", color: "#32e77b" },
-	{ name: "Blue", color: "#37bdff" },
-	{ name: "Purple", color: "#b070ff" },
-	{ name: "Pink", color: "#ff75c8" },
+	{ name: "Red", color: "#ff0000" },
+	{ name: "Orange", color: "#ff8000" },
+	{ name: "Yellow", color: "#ffff00" },
+	{ name: "Green", color: "#00ff00" },
+	{ name: "Blue", color: "#0000ff" },
+	{ name: "Purple", color: "#800080" },
+	{ name: "Pink", color: "#ff0080" },
 	{ name: "White", color: "#ffffff" },
 ]
 

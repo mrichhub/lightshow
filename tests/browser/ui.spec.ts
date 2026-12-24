@@ -171,16 +171,37 @@ test("phone and tablet guests can take turns painting the tree", async ({
 		await second.getByRole("button", { name: "Begin!" }).tap()
 		await expect(second.getByRole("status")).toContainText("You're next!")
 
-		await first.getByRole("button", { name: "Blue", exact: true }).tap()
 		const canvas = first.getByLabel(/Christmas tree drawing canvas/)
-		const bounds = (await canvas.boundingBox())!
-		const painted = first.waitForResponse(
-			(response) => response.url().endsWith("/tree-drawing/drawing") && response.ok(),
-			{ timeout: 5000 },
-		)
+		const swatches = {
+			Red: "ff0000",
+			Yellow: "ffff00",
+			Orange: "ff8000",
+			Green: "00ff00",
+			Purple: "800080",
+			Pink: "ff0080",
+			White: "ffffff",
+			Blue: "0000ff",
+		}
 
-		await first.touchscreen.tap(bounds.x + bounds.width / 2, bounds.y + bounds.height * 0.75)
-		expect((await painted).request().postDataJSON().colors).toContain("37bdff")
+		for (const [name, hex] of Object.entries(swatches)) {
+			await first.getByRole("button", { name, exact: true }).tap()
+
+			const bounds = (await canvas.boundingBox())!
+			const painted = first.waitForResponse(
+				(response) => response.url().endsWith("/tree-drawing/drawing") && response.ok(),
+				{ timeout: 5000 },
+			)
+
+			await first.touchscreen.tap(
+				bounds.x + bounds.width / 2,
+				bounds.y + bounds.height * 0.75,
+			)
+
+			const colors = (await painted).request().postDataJSON().colors as string
+
+			expect(colors.match(/.{6}/g)).toContain(hex)
+		}
+
 		await first.screenshot({ path: ".local/guest-phone.png", fullPage: true })
 		await first.getByRole("button", { name: "Stop drawing" }).tap()
 		await expect(second.getByRole("heading", { name: "It's your turn!" })).toBeVisible()
