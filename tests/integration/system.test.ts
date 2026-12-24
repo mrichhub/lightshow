@@ -38,6 +38,7 @@ test(
 	{ skip: !enabled, timeout: 90000 },
 	async (t) => {
 		const origin = process.env.PUBLIC_ORIGIN!
+		const guestOrigin = process.env.GUEST_HTTP_ORIGIN || origin
 		const httpsCA = await readFile(process.env.HTTPS_CA_FILE!, "utf8")
 		const mqttCA = await readFile(process.env.MQTT_CA_FILE!, "utf8")
 		const agent = new Agent({ connect: { ca: httpsCA, rejectUnauthorized: true } })
@@ -67,8 +68,9 @@ test(
 			body?: unknown,
 			auth: "cookie" | string = "cookie",
 			extra: Record<string, string> = {},
+			base = origin,
 		) {
-			const r = await fetch(origin + "/v1" + path, {
+			const r = await fetch(base + "/v1" + path, {
 				dispatcher: agent,
 				method,
 				headers: {
@@ -575,6 +577,69 @@ test(
 		)
 
 		await t.test(
+			"optional HTTP listener serves guests and keeps administrative and device endpoints on HTTPS",
+			async () => {
+				const path = "/v1/guest/tree-drawing/session"
+				const publicUrl = new URL(origin)
+				const http = process.env.GUEST_HTTP_ORIGIN || `http://${publicUrl.hostname}`
+				const page = await fetch(http, { dispatcher: agent, redirect: "manual" })
+
+				if (guestOrigin === origin) {
+					assert.equal(page.status, 308)
+					assert.equal(page.headers.get("location"), origin + "/")
+					await page.text()
+					return
+				}
+
+				assert.equal(page.status, 200)
+				assert.match(await page.text(), /<script type="module"/)
+
+				const secureHome = await fetch(origin, { dispatcher: agent, redirect: "manual" })
+				const plainAdmin = await fetch(http + "/admin", {
+					dispatcher: agent,
+					redirect: "manual",
+				})
+
+				assert.equal(secureHome.status, 302)
+				assert.equal(secureHome.headers.get("location"), http)
+				assert.equal(plainAdmin.status, 302)
+				assert.equal(plainAdmin.headers.get("location"), origin + "/admin")
+				await Promise.all([secureHome.text(), plainAdmin.text()])
+
+				for (const route of ["/v1/auth/login", "/v1/settings", "/v1/devices/init"]) {
+					const response = await fetch(http + route, {
+						dispatcher: agent,
+						method: "POST",
+						redirect: "manual",
+					})
+
+					assert.equal(response.status, 404, route)
+					await response.text()
+				}
+
+				for (const [base, other] of [
+					[http, origin],
+					[origin, http],
+				] as const) {
+					const response = await fetch(base + path, {
+						dispatcher: agent,
+						method: "POST",
+						headers: {
+							origin: other,
+							"x-forwarded-proto": new URL(other).protocol.slice(0, -1),
+						},
+					})
+
+					assert.equal(response.status, 403)
+					assert.equal(
+						((await response.json()) as { message: string }).message,
+						"Origin must match the guest site",
+					)
+				}
+			},
+		)
+
+		await t.test(
 			"guest interaction modes, exclusive turns, drawing, disconnect and automatic scene restoration",
 			async () => {
 				const path = "/guest/tree-drawing"
@@ -597,10 +662,10 @@ test(
 
 					guestStreams.push(controller)
 
-					const response = await fetch(origin + "/v1" + path + "/session", {
+					const response = await fetch(guestOrigin + "/v1" + path + "/session", {
 						dispatcher: agent,
 						method: "POST",
-						headers: { origin },
+						headers: { origin: guestOrigin },
 						signal: controller.signal,
 					})
 
@@ -641,7 +706,7 @@ test(
 					return { controller, token: session.token as string, next }
 				}
 				const guest = (token: string, route: string, method: string, body?: unknown) =>
-					request(path + route, method, body, token, { origin })
+					request(path + route, method, body, token, { origin: guestOrigin }, guestOrigin)
 
 				try {
 					const scene: Scene = {
@@ -657,7 +722,10 @@ test(
 						200,
 					)
 					await setMode("off")
-					assert.equal((await request(path + "/session", "POST")).r.status, 403)
+					const disabled = await guest("", "/session", "POST")
+
+					assert.equal(disabled.r.status, 403)
+					assert.equal(disabled.data.message, "Guest play is turned off right now.")
 					assert.equal(
 						(
 							await request(path + "/session", "POST", undefined, "cookie", {

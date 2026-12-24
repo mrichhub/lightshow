@@ -77,7 +77,7 @@ The stream has periodic comment keepalives. Sessions are revalidated every five 
 
 `guestMode` accepts `off`, `on` and `auto`. `treeElementId` is the ID of an element with circular geometry or `null`. Enabling guest play requires a tree selection. The API rejects deleting the selected element or removing its circular geometry until the selection is cleared.
 
-The following routes require `Origin: <PUBLIC_ORIGIN>`. Begin is public and opens a streamed response. Subsequent requests use the turn's `Authorization: Bearer <token>`.
+The following routes require `Origin: <PUBLIC_ORIGIN>` over HTTPS or `Origin: <GUEST_HTTP_ORIGIN>` over HTTP when enabled. Begin is public and opens a streamed response. Subsequent requests use the turn's `Authorization: Bearer <token>`.
 
 | Method | Route                              | Body / result                                                             |
 | ------ | ---------------------------------- | ------------------------------------------------------------------------- |

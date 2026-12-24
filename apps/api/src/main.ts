@@ -22,6 +22,7 @@ const bus = await connectBus("API")
 
 const app = await createApp(db, client, bus, {
 	origin: required("PUBLIC_ORIGIN"),
+	guestHttpOrigin: process.env.GUEST_HTTP_ORIGIN,
 	adminHash: required("ADMIN_PASSWORD_HASH"),
 	sessionHours: hours,
 	mqttPublicUrl: required("MQTT_PUBLIC_URL"),

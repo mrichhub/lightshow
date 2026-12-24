@@ -60,6 +60,7 @@ test("phone and tablet guests can take turns painting the tree", async ({
 	baseURL,
 }) => {
 	test.setTimeout(60000)
+	const guestURL = process.env.GUEST_HTTP_ORIGIN || baseURL
 
 	const admin = (path: string, method = "GET", data?: unknown, token?: string) =>
 		page.evaluate(
@@ -79,13 +80,13 @@ test("phone and tablet guests can take turns painting the tree", async ({
 			{ path, method, data, token },
 		)
 	const phone = await browser.newContext({
-		baseURL,
+		baseURL: guestURL,
 		viewport: { width: 390, height: 844 },
 		isMobile: true,
 		hasTouch: true,
 	})
 	const tablet = await browser.newContext({
-		baseURL,
+		baseURL: guestURL,
 		viewport: { width: 820, height: 1180 },
 		isMobile: true,
 		hasTouch: true,
@@ -149,6 +150,7 @@ test("phone and tablet guests can take turns painting the tree", async ({
 
 		for (const guest of [first, second]) {
 			await guest.goto("/")
+			await expect(guest).toHaveURL(new URL("/", guestURL!).href)
 			await guest.getByRole("button", { name: /Draw the tree/ }).tap()
 			await expect(guest.getByRole("heading", { name: "Draw the tree" })).toBeVisible()
 		}

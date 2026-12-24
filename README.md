@@ -4,7 +4,7 @@ A local, distributed show controller for WS2811 LEDs. A Raspberry Pi renders log
 
 ```mermaid
 flowchart LR
-  Browser[Guest and administrator browsers] -->|HTTPS| Caddy
+  Browser[Guest and administrator browsers] -->|HTTPS or guest HTTP| Caddy
   Caddy --> API[Fastify API]
   Caddy --> UI[Static UI]
   API --> Mongo[(MongoDB replica set)]
@@ -43,7 +43,7 @@ pnpm trust
 
 Trust **only the public certificate** `.secrets/trust/https-ca.crt` in your browser/OS, then visit **https://lightshow.home.arpa**. For macOS, import it into Keychain Access and explicitly trust it for SSL; on Raspberry Pi OS, install it under `/usr/local/share/ca-certificates/` and run `sudo update-ca-certificates`. Never distribute `.secrets/mqtt/ca.key` or Caddy's private CA data. The HTTPS root is created and persisted by Caddy's `tls internal`; MQTT uses a separate deployment CA. `pnpm trust` exports a combined public bundle for firmware.
 
-Check service health with `docker compose ps`. Ports 80/443 and TLS MQTT 8883 are exposed. MongoDB, API, engine health and static UI remain on the private Compose network. Caddy's HTTP port redirects to HTTPS. The broker's persistent data and credential hashes live in the ignored `.secrets/broker` directory; back it up along with Docker volumes.
+Check service health with `docker compose ps`. Ports 80/443 and TLS MQTT 8883 are exposed. MongoDB, API, engine health and static UI remain on the private Compose network. Caddy redirects HTTP to HTTPS by default. The broker's persistent data and credential hashes live in the ignored `.secrets/broker` directory; back it up along with Docker volumes.
 
 ## First complete show, without hardware
 
@@ -72,6 +72,8 @@ In **Admin → General**, select an element with circular geometry as the Christ
 - **Auto** plays the current animation on the tree when the drawing queue is empty.
 
 Guests on the local network can open `/`, choose **Draw the tree**, and tap **Begin!** without signing in. The canvas lays out every string around the cone from left to right. Drag over the lights to paint them. **Stop drawing**, closing the page, or losing the connection releases the turn and advances the queue. Each guest starts with a blank tree, and the rest of the yard keeps animating throughout.
+
+Set `GUEST_HTTP_ORIGIN` to the exact HTTP URL of the Lightshow host to let LAN guests open the page without installing the local CA. The guest page uses HTTP when this option is set, while `/admin` and device endpoints use HTTPS. Keep HTTP guest play on a trusted LAN. [Pi deployment settings](docs/deployment.md#allow-http-for-lan-guests)
 
 ## Firmware
 

@@ -65,7 +65,7 @@ MongoDB and Caddy data remain in Docker volumes under the fixed Compose project,
 
 ## Trust HTTPS from Caddy
 
-Open **https://lightshow-raspberry-pi.local** after the first deployment. The existing Caddy configuration uses `tls internal`, creates its own local CA, renews the HTTPS leaf certificate and redirects HTTP to HTTPS. `.local` hostnames cannot get publicly trusted certificates; every browser/OS must trust this deployment's public root. See [Caddy's local HTTPS documentation](https://caddyserver.com/docs/automatic-https#local-https).
+Open **https://lightshow-raspberry-pi.local/admin** after the first deployment. Caddy uses `tls internal`, creates its own local CA, renews the HTTPS leaf certificate and redirects HTTP to HTTPS by default. Browsers using the Pi's HTTPS pages need to trust this deployment's public root. See [Caddy's local HTTPS documentation](https://caddyserver.com/docs/automatic-https#local-https).
 
 On the Mac, import `.local/pi/trust/https-ca.crt` into Keychain Access, then explicitly trust it for SSL. Or run this yourself to install it in the System keychain:
 
@@ -85,6 +85,12 @@ ssh your-user@lightshow-raspberry-pi.local 'cat ~/lightshow/shared/.local/admin-
 ```
 
 MQTT uses a separate private CA generated on the Pi. The deployment exports a combined **public** HTTPS/MQTT bundle for firmware. A browser only needs the HTTPS root. No TLS validation is disabled.
+
+## Allow HTTP for LAN guests
+
+To let phones on the LAN play without installing the Pi's public root, set `GUEST_HTTP_ORIGIN='http://lightshow-raspberry-pi.local'` in the Pi's `~/lightshow/shared/.env` and run `pnpm run deploy` from the Mac. The origin must use the same hostname as `PUBLIC_ORIGIN`. Include the HTTP port if it differs from 80. Share the `http://` guest link with visitors.
+
+HTTP serves the guest landing page, its assets and the guest app API. The Admin link opens `https://lightshow-raspberry-pi.local/admin`. Device REST uses HTTPS and the broker uses MQTT over TLS. Guest drawings and short-lived turn credentials travel in cleartext in this mode, so enable it only on a trusted lighting LAN. To restore HTTPS guest play, remove `GUEST_HTTP_ORIGIN` or set it to an empty value, then redeploy.
 
 ## Move an existing ESP to the fresh Pi deployment
 

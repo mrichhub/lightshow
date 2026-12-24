@@ -56,6 +56,7 @@ declare module "fastify" {
 
 export interface ApiConfig {
 	origin: string
+	guestHttpOrigin?: string
 	adminHash: string
 	sessionHours: number
 	mqttPublicUrl: string
@@ -99,13 +100,28 @@ export async function createApp(db: Db, client: MongoClient, bus: Bus, config: A
 	if (!config.origin.startsWith("https://") || !config.adminHash.startsWith("$argon2id$"))
 		throw new Error("HTTPS origin and Argon2id administrator hash required")
 
+	const publicOrigin = new URL(config.origin)
+
 	if (
-		new URL(config.origin).origin !== config.origin ||
+		publicOrigin.origin !== config.origin ||
 		new URL(config.mqttPublicUrl).protocol !== "mqtts:"
 	)
 		throw new Error(
 			"PUBLIC_ORIGIN must be an exact HTTPS origin and MQTT_PUBLIC_URL must use TLS",
 		)
+
+	if (config.guestHttpOrigin) {
+		const origin = new URL(config.guestHttpOrigin)
+
+		if (
+			origin.protocol !== "http:" ||
+			origin.origin !== config.guestHttpOrigin ||
+			origin.hostname !== publicOrigin.hostname
+		)
+			throw new Error(
+				"GUEST_HTTP_ORIGIN must be an exact HTTP origin on the PUBLIC_ORIGIN hostname",
+			)
+	}
 
 	const defaultDdpPort = config.defaultDdpPort ?? 4048
 
@@ -157,13 +173,21 @@ export async function createApp(db: Db, client: MongoClient, bus: Bus, config: A
 	})
 
 	app.addHook("onRequest", async (req) => {
-		const path = req.url.split("?")[0]!
+		// Caddy replaces the incoming forwarded protocol. The API port is private.
+		const plainHttp = req.headers["x-forwarded-proto"] === "http"
 
 		if (req.routeOptions.config.guest) {
-			if (req.headers.origin !== config.origin) fault(403, "Origin must match PUBLIC_ORIGIN")
+			const origin = plainHttp ? config.guestHttpOrigin : config.origin
+
+			if (!origin || req.headers.origin !== origin)
+				fault(403, "Origin must match the guest site")
 
 			return
 		}
+
+		if (plainHttp) fault(404, "Not found")
+
+		const path = req.url.split("?")[0]!
 
 		if (path === "/v1/health" || path === "/v1/auth/login" || path === "/v1/devices/init")
 			return

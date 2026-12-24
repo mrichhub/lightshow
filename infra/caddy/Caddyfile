@@ -5,19 +5,37 @@
 	}
 }
 
-{$LIGHTSHOW_HOST:lightshow.home.arpa} {
-	tls {$CADDY_TLS:internal}
-	encode zstd gzip
+(site_headers) {
 	header {
-		Alt-Svc clear
 		X-Content-Type-Options nosniff
 		Referrer-Policy same-origin
 		X-Frame-Options DENY
 		Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"
 	}
+}
+
+(guest_api) {
 	# SSE is flushed automatically. Keep guest streams tied to the downstream connection.
+	reverse_proxy {$API_UPSTREAM:api:3000} {
+		header_up -Cookie
+	}
+}
+
+{$LIGHTSHOW_HOST:lightshow.home.arpa} {
+	tls {$CADDY_TLS:internal}
+	encode zstd gzip
+	import site_headers
+	header Alt-Svc clear
+
+	@guestHome {
+		method GET HEAD
+		path /
+		expression `{env.GUEST_HTTP_ORIGIN} != ""`
+	}
+	redir @guestHome {env.GUEST_HTTP_ORIGIN} 302
+
 	handle /v1/guest/* {
-		reverse_proxy {$API_UPSTREAM:api:3000}
+		import guest_api
 	}
 	handle /v1/* {
 		reverse_proxy {$API_UPSTREAM:api:3000} {
@@ -26,5 +44,39 @@
 	}
 	handle {
 		reverse_proxy ui:80
+	}
+}
+
+http://{$LIGHTSHOW_HOST:lightshow.home.arpa} {
+	@guestHttp expression `{env.GUEST_HTTP_ORIGIN} != ""`
+	handle @guestHttp {
+		encode zstd gzip
+		import site_headers
+
+		@admin {
+			method GET HEAD
+			path /admin /admin/*
+		}
+		redir @admin {env.PUBLIC_ORIGIN}{uri} 302
+
+		handle /v1/guest/* {
+			import guest_api
+		}
+
+		@guestPage {
+			method GET HEAD
+			path / /assets/*
+		}
+		handle @guestPage {
+			reverse_proxy ui:80
+		}
+
+		handle {
+			respond "Not found" 404
+		}
+	}
+
+	handle {
+		redir {env.PUBLIC_ORIGIN}{uri} 308
 	}
 }
