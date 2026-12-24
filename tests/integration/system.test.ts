@@ -11,8 +11,13 @@ import { MongoClient } from "mongodb"
 import { Simulator } from "../../apps/esp-simulator/src/simulator.js"
 import { encodeFrame } from "../../packages/ddp/src/index.js"
 import { tokenHash } from "../../packages/models/src/security.js"
-import type { DeviceConfig, Element, Scene } from "../../packages/models/src/index.js"
-import { generateCircularLayout } from "../../packages/models/src/index.js"
+import type {
+	DeviceConfig,
+	Element,
+	GeneralSettings,
+	Scene,
+} from "../../packages/models/src/index.js"
+import { defaultGeneralSettings, generateCircularLayout } from "../../packages/models/src/index.js"
 
 const enabled = process.env.LIGHTSHOW_INTEGRATION === "1"
 
@@ -53,6 +58,8 @@ test(
 		let deviceId = ""
 		let adminId = ""
 		let adminToken = ""
+		let originalSettings: GeneralSettings | undefined
+		const guestStreams: AbortController[] = []
 
 		async function request(
 			path: string,
@@ -80,6 +87,12 @@ test(
 
 		t.after(async () => {
 			streamController.abort()
+
+			for (const stream of guestStreams) stream.abort()
+
+			if (originalSettings)
+				await request("/settings", "PUT", originalSettings).catch(() => {})
+
 			await observer?.endAsync(true)
 			await sim?.close()
 
@@ -558,6 +571,184 @@ test(
 
 				spiral.effects[0]!.params.sparklePercent = 51
 				assert.equal((await request("/scenes/" + sceneId, "PATCH", spiral)).r.status, 400)
+			},
+		)
+
+		await t.test(
+			"guest interaction modes, exclusive turns, drawing, disconnect and automatic scene restoration",
+			async () => {
+				const path = "/guest/tree-drawing"
+				const settings = (await request("/settings")).data as GeneralSettings
+
+				originalSettings = settings ?? defaultGeneralSettings
+				const setMode = async (guestMode: GeneralSettings["guestMode"]) => {
+					assert.equal(
+						(await request("/settings", "PUT", { guestMode, treeElementId: elementId }))
+							.r.status,
+						200,
+					)
+				}
+				const colors = "00ff00".repeat(94)
+				const rgb = (pixel: number) => [
+					...sim!.receiver!.pixels.subarray(pixel * 3, pixel * 3 + 3),
+				]
+				const start = async () => {
+					const controller = new AbortController()
+
+					guestStreams.push(controller)
+
+					const response = await fetch(origin + "/v1" + path + "/session", {
+						dispatcher: agent,
+						method: "POST",
+						headers: { origin },
+						signal: controller.signal,
+					})
+
+					assert.equal(response.status, 200)
+					assert.match(response.headers.get("content-type") ?? "", /text\/event-stream/)
+
+					const reader = response.body!.getReader()
+					const decoder = new TextDecoder()
+					let buffer = ""
+					const next = async (event: string) => {
+						while (true) {
+							const end = buffer.indexOf("\n\n")
+
+							if (end < 0) {
+								const part = await reader.read()
+
+								assert.equal(
+									part.done,
+									false,
+									`Guest stream closed before ${event}`,
+								)
+								buffer += decoder.decode(part.value, { stream: true })
+								continue
+							}
+
+							const block = buffer.slice(0, end)
+
+							buffer = buffer.slice(end + 2)
+
+							if (block.startsWith(`event: ${event}\n`))
+								return JSON.parse(block.split("\ndata: ")[1]!)
+						}
+					}
+					const session = await next("session")
+
+					assert.deepEqual(session.geometry, { type: "circular", columns: 2, levels: 47 })
+
+					return { controller, token: session.token as string, next }
+				}
+				const guest = (token: string, route: string, method: string, body?: unknown) =>
+					request(path + route, method, body, token, { origin })
+
+				try {
+					const scene: Scene = {
+						id: sceneId,
+						name: "Guest test",
+						effects: [
+							{ type: "solid", targets: [elementId], params: { color: "#ff0000" } },
+						],
+					}
+
+					assert.equal(
+						(await request("/scenes/" + sceneId, "PATCH", scene)).r.status,
+						200,
+					)
+					await setMode("off")
+					assert.equal((await request(path + "/session", "POST")).r.status, 403)
+					assert.equal(
+						(
+							await request(path + "/session", "POST", undefined, "cookie", {
+								origin: "https://wrong.invalid",
+							})
+						).r.status,
+						403,
+					)
+					await until(
+						() => rgb(3)[0] === 255 && rgb(3)[1] === 0,
+						"Off did not render the scene",
+					)
+
+					await setMode("on")
+					await until(
+						() => sim!.receiver!.pixels.every((p) => p === 0),
+						"On did not blank the guest tree",
+					)
+
+					await setMode("auto")
+					await until(() => rgb(3)[0] === 255, "Auto did not resume the scene")
+
+					const first = await start()
+
+					assert.deepEqual(await first.next("turn"), { status: "drawing" })
+
+					const second = await start()
+
+					assert.deepEqual(await second.next("turn"), { status: "waiting", position: 1 })
+					assert.equal(
+						(await guest(second.token, "/drawing", "PUT", { colors })).r.status,
+						409,
+					)
+					assert.equal(
+						(await guest(first.token, "/drawing", "PUT", { colors: "00ff00" })).r
+							.status,
+						400,
+					)
+					assert.equal(
+						(await request("/devices", "GET", undefined, first.token)).r.status,
+						401,
+					)
+					assert.equal(
+						(await guest(first.token, "/drawing", "PUT", { colors })).r.status,
+						200,
+					)
+					await until(
+						() => rgb(3)[1] === 255 && rgb(50)[1] === 255,
+						"Guest colors did not reach the simulator",
+					)
+					assert.deepEqual(rgb(0), [0, 0, 0])
+					assert.deepEqual(rgb(99), [0, 0, 0])
+
+					assert.equal((await guest(first.token, "/session", "DELETE")).r.status, 200)
+					assert.deepEqual(await second.next("turn"), { status: "drawing" })
+					await until(
+						() => rgb(3).every((p) => p === 0),
+						"New turn did not start with a clean tree",
+					)
+					assert.equal(
+						(await guest(first.token, "/drawing", "PUT", { colors })).r.status,
+						401,
+					)
+
+					const third = await start()
+
+					assert.deepEqual(await third.next("turn"), { status: "waiting", position: 1 })
+					second.controller.abort()
+					assert.deepEqual(await third.next("turn"), { status: "drawing" })
+					assert.equal(
+						(await guest(third.token, "/drawing", "PUT", { colors })).r.status,
+						200,
+					)
+					await until(() => rgb(3)[1] === 255, "The promoted guest could not paint")
+					third.controller.abort()
+					await until(
+						() => rgb(3)[0] === 255 && rgb(3)[1] === 0,
+						"Auto did not restore the scene after disconnect",
+						5000,
+					)
+
+					const fourth = await start()
+
+					assert.deepEqual(await fourth.next("turn"), { status: "drawing" })
+					await setMode("off")
+					assert.match((await fourth.next("ended")).message, /taking a break/)
+					assert.equal((await guest(fourth.token, "/heartbeat", "POST")).r.status, 401)
+				} finally {
+					for (const stream of guestStreams) stream.abort()
+					await request("/settings", "PUT", originalSettings)
+				}
 			},
 		)
 

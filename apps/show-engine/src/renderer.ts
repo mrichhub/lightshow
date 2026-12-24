@@ -1,5 +1,8 @@
 import {
 	compileMappings,
+	defaultGeneralSettings,
+	type GeneralSettings,
+	type GuestDrawing,
 	type DeviceConfig,
 	type Element,
 	type Scene,
@@ -12,6 +15,9 @@ export class Renderer {
 	readonly logical = new Map<string, Buffer>()
 	private compiled: ReturnType<typeof compileMappings>
 	private effects: { render: RenderEffect; target: Buffer }[] = []
+	private guestTarget?: Buffer
+	private guestGeometry?: Element["geometry"]
+	private guestDrawing?: { colors?: Buffer; expiresAt: number }
 	private overrides: {
 		buffer: Buffer
 		rgb: [number, number, number]
@@ -26,6 +32,7 @@ export class Renderer {
 		readonly elements: Element[],
 		scene: Scene | null,
 		overrides: Override[] = [],
+		private settings: GeneralSettings = defaultGeneralSettings,
 	) {
 		this.compiled = compileMappings(devices, elements)
 
@@ -36,6 +43,13 @@ export class Renderer {
 			)
 
 		for (const e of elements) this.logical.set(e.id, Buffer.alloc(e.pixelCount * 3))
+
+		const tree = elements.find((element) => element.id === settings.treeElementId)
+
+		if (settings.guestMode !== "off" && tree?.geometry) {
+			this.guestTarget = this.logical.get(tree.id)
+			this.guestGeometry = tree.geometry
+		}
 
 		for (const effect of scene?.effects ?? []) {
 			for (const id of effect.targets) {
@@ -87,6 +101,29 @@ export class Renderer {
 		}
 	}
 
+	setGuestDrawing(drawing: GuestDrawing | null) {
+		this.guestDrawing = undefined
+
+		if (
+			!drawing ||
+			!this.guestTarget ||
+			!this.guestGeometry ||
+			drawing.elementId !== this.settings.treeElementId ||
+			drawing.geometry.columns !== this.guestGeometry.columns ||
+			drawing.geometry.levels !== this.guestGeometry.levels
+		)
+			return
+
+		if (drawing.colors !== undefined && drawing.colors.length !== this.guestTarget.length * 2)
+			return
+
+		const colors = drawing.colors === undefined ? undefined : Buffer.from(drawing.colors, "hex")
+
+		if (colors && colors.length !== this.guestTarget.length) return
+
+		this.guestDrawing = { colors, expiresAt: drawing.expiresAt }
+	}
+
 	private apply(o: (typeof this.overrides)[number]) {
 		for (let i = o.pixel ?? 0; i < (o.pixel === undefined ? o.length : o.pixel + 1); i++) {
 			const p = (o.base + i) * 3
@@ -103,6 +140,16 @@ export class Renderer {
 		for (const b of this.logical.values()) b.fill(0)
 
 		for (const effect of this.effects) effect.render(effect.target, timeMs, frameIndex)
+
+		if (this.guestTarget) {
+			const drawing =
+				this.guestDrawing && this.guestDrawing.expiresAt > Date.now()
+					? this.guestDrawing
+					: undefined
+
+			if (drawing?.colors) drawing.colors.copy(this.guestTarget)
+			else if (drawing || this.settings.guestMode === "on") this.guestTarget.fill(0)
+		}
 
 		for (const o of this.overrides) if (!o.physical) this.apply(o)
 

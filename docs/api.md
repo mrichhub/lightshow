@@ -26,13 +26,14 @@ Administrator endpoints require the Secure session cookie or an administrative B
 | GET        | `/v1/status`              | Current diagnostic records                                                    |
 | GET / POST | `/v1/elements`            | List / create logical elements                                                |
 | PATCH      | `/v1/elements/:id`        | Full replacement element definition                                           |
-| DELETE     | `/v1/elements/:id`        | Requires scene/debug references removed                                       |
+| DELETE     | `/v1/elements/:id`        | Requires scene, debugger and guest tree references removed                    |
 | GET / POST | `/v1/scenes`              | List / create scenes                                                          |
 | PATCH      | `/v1/scenes/:id`          | Full replacement scene definition                                             |
 | POST       | `/v1/scenes/:id/activate` | Select scene, reset scene timeline                                            |
 | GET        | `/v1/show`                | Desired selection, timeline version, overrides                                |
 | POST       | `/v1/show/stop`           | Stop scene and clear all overrides                                            |
 | PUT        | `/v1/show/overrides`      | Replace override array; `[]` restores scene                                   |
+| GET / PUT  | `/v1/settings`            | Read or replace `{guestMode,treeElementId}`                                   |
 | GET        | `/v1/events`              | Cookie-authenticated SSE only                                                 |
 
 Device PATCH `config` is the complete editable object: `{hardware,mode,ddp,outputs}` without generated `deviceId` or `configVersion`. The API increments the version. PATCH element and scene bodies are complete resource definitions, including immutable IDs. All indexes are zero-based and `skippedPixels` is relative to the segment's start. Bounds and overlaps across all configured elements are checked transactionally.
@@ -61,15 +62,32 @@ For `rainbow`, optional `smoothRed: true` eases the green and blue channel ramps
 
 SSE events:
 
-| Event           | Data                                                                         |
-| --------------- | ---------------------------------------------------------------------------- |
-| `snapshot`      | `{devices,statuses,elements,scenes,show}`; initial and after stream recovery |
-| `status`        | Current device diagnostics with `deviceId,lastSeen,address`                  |
-| `device`        | Updated device configuration record                                          |
-| `configuration` | Resource changed; refetch elements/scenes                                    |
-| `show`          | Updated desired show document                                                |
-| `health`        | `{deviceId,connectivity,health}` freshness transition                        |
+| Event           | Data                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------- |
+| `snapshot`      | `{devices,statuses,elements,scenes,show,settings}`; initial and after stream recovery |
+| `status`        | Current device diagnostics with `deviceId,lastSeen,address`                           |
+| `device`        | Updated device configuration record                                                   |
+| `configuration` | Resource changed; refetch elements, scenes or settings                                |
+| `show`          | Updated desired show document                                                         |
+| `health`        | `{deviceId,connectivity,health}` freshness transition                                 |
 
 The stream has periodic comment keepalives. Sessions are revalidated every five seconds; expiry/logout closes the stream. Browsers reconnect automatically and reconcile from a full snapshot. Slow consumers are disconnected to prevent unbounded buffers. The broadcaster caps simultaneous clients at 128 per API instance.
+
+## Guest tree drawing
+
+`guestMode` accepts `off`, `on` and `auto`. `treeElementId` is the ID of an element with circular geometry or `null`. Enabling guest play requires a tree selection. The API rejects deleting the selected element or removing its circular geometry until the selection is cleared.
+
+The following routes require `Origin: <PUBLIC_ORIGIN>`. Begin is public and opens a streamed response. Subsequent requests use the turn's `Authorization: Bearer <token>`.
+
+| Method | Route                              | Body / result                                                             |
+| ------ | ---------------------------------- | ------------------------------------------------------------------------- |
+| POST   | `/v1/guest/tree-drawing/session`   | Opens the turn SSE stream or returns 403 if guest play is disabled        |
+| POST   | `/v1/guest/tree-drawing/heartbeat` | Refreshes the session lease and returns `{ok:true}`                       |
+| PUT    | `/v1/guest/tree-drawing/drawing`   | `{colors}` replaces the current drawing. Only the active guest can write. |
+| DELETE | `/v1/guest/tree-drawing/session`   | Ends the turn or leaves the line and returns `{ok:true}`                  |
+
+The first SSE event is `session` with `{token,geometry}`. `turn` events report `{status:"drawing"}` or `{status:"waiting",position}`, where 1 means next. Periodic `ping` events keep the stream open. `ended` includes a message when the server closes guest play. A session is released when the stream closes or 15 seconds pass without a heartbeat or drawing update.
+
+`colors` is a string of six hex digits per logical pixel in `column * levels + level` order. `000000` is an unlit pixel. The API validates the length against the selected element and accepts no more than one update every 40 ms per turn.
 
 Heartbeat diagnostics are strongly validated in `packages/models/src/index.ts`. Firmware sends uptime seconds, heap/stack metrics, firmware/board/network/mode, IP, FPS, drop/incomplete counters, milliseconds since DDP, render microseconds, config version and optional bounded last error. The IP is deployment routing data and never an authentication factor.

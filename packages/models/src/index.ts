@@ -340,6 +340,41 @@ export const ShowSchema = Type.Object({
 
 export type DesiredShow = Static<typeof ShowSchema>
 
+export const GuestModeSchema = Type.Union([
+	Type.Literal("off"),
+	Type.Literal("on"),
+	Type.Literal("auto"),
+])
+
+export const GeneralSettingsSchema = Type.Object(
+	{
+		guestMode: GuestModeSchema,
+		treeElementId: Type.Union([Id, Type.Null()]),
+	},
+	{ additionalProperties: false },
+)
+
+export type GeneralSettings = Static<typeof GeneralSettingsSchema>
+
+export const defaultGeneralSettings: GeneralSettings = { guestMode: "off", treeElementId: null }
+
+// Hexadecimal colors in logical column-major order, with six characters per light.
+export const DrawingColorsSchema = Type.String({ pattern: "^[0-9a-fA-F]+$", maxLength: 32768 * 6 })
+
+export const GuestDrawingSchema = Type.Object(
+	{
+		elementId: Id,
+		geometry: CircularGeometrySchema,
+		colors: Type.Optional(DrawingColorsSchema),
+		expiresAt: Type.Integer({ minimum: 0 }),
+	},
+	{ additionalProperties: false },
+)
+
+export type GuestDrawing = Static<typeof GuestDrawingSchema>
+
+export type GuestTurn = { status: "drawing" } | { status: "waiting"; position: number }
+
 export const safePins: Record<DeviceConfig["hardware"]["board"], readonly number[]> = {
 	"wt32-eth01": [4, 14, 32, 33],
 	esp32dev: [4, 13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33],

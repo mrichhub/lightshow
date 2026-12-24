@@ -1,7 +1,7 @@
 import type { Db, ChangeStream } from "mongodb"
 import type { ServerResponse } from "node:http"
 import { collections } from "./store.js"
-import { classifyHealth } from "@lightshow/models"
+import { classifyHealth, defaultGeneralSettings } from "@lightshow/models"
 import type { Bus } from "@lightshow/messaging"
 import { topics } from "@lightshow/messaging"
 
@@ -21,15 +21,23 @@ export class Events {
 
 	async snapshot() {
 		const c = collections(this.db)
-		const [devices, statuses, elements, scenes, show] = await Promise.all([
+		const [devices, statuses, elements, scenes, show, settings] = await Promise.all([
 			c.devices.find({}, { projection: { _id: 0 } }).toArray(),
 			c.statuses.find({}, { projection: { _id: 0 } }).toArray(),
 			c.elements.find({}, { projection: { _id: 0 } }).toArray(),
 			c.scenes.find({}, { projection: { _id: 0 } }).toArray(),
 			c.shows.findOne({ _id: "desired" }, { projection: { _id: 0 } }),
+			c.settings.findOne({ _id: "general" }, { projection: { _id: 0 } }),
 		])
 
-		return { devices, statuses, elements, scenes, show }
+		return {
+			devices,
+			statuses,
+			elements,
+			scenes,
+			show,
+			settings: settings ?? defaultGeneralSettings,
+		}
 	}
 
 	send(response: ServerResponse, event: string, data: unknown) {
@@ -94,7 +102,14 @@ export class Events {
 				{
 					$match: {
 						"ns.coll": {
-							$in: ["device_status", "devices", "elements", "scenes", "shows"],
+							$in: [
+								"device_status",
+								"devices",
+								"elements",
+								"scenes",
+								"shows",
+								"settings",
+							],
 						},
 					},
 				},

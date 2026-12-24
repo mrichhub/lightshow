@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import {
 	generateCircularLayout,
+	defaultGeneralSettings,
 	requiresCircularGeometry,
 	spiralDefaults,
 	type CircularLayoutInput,
@@ -15,8 +16,10 @@ import type {
 	ConfigInput,
 	Override,
 	Effect,
+	GeneralSettings,
 } from "@lightshow/models"
 import "./style.css"
+import { GuestHome } from "./guest.js"
 
 async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
 	const r = await fetch("/v1" + path, {
@@ -41,11 +44,27 @@ type Snapshot = {
 	elements: Element[]
 	scenes: Scene[]
 	show: DesiredShow | null
+	settings: GeneralSettings
 }
 
-const empty: Snapshot = { devices: [], statuses: [], elements: [], scenes: [], show: null }
+const empty: Snapshot = {
+	devices: [],
+	statuses: [],
+	elements: [],
+	scenes: [],
+	show: null,
+	settings: defaultGeneralSettings,
+}
 
-const pages = ["Dashboard", "Devices", "Elements", "Scenes", "Lighting debugger", "Access"] as const
+const pages = [
+	"Dashboard",
+	"Devices",
+	"Elements",
+	"Scenes",
+	"Lighting debugger",
+	"General",
+	"Access",
+] as const
 
 function Panel({
 	title,
@@ -99,15 +118,16 @@ function App() {
 	}
 
 	async function load() {
-		const [devices, statuses, elements, scenes, show] = await Promise.all([
+		const [devices, statuses, elements, scenes, show, settings] = await Promise.all([
 			api<Device[]>("/devices"),
 			api<DeviceStatus[]>("/status"),
 			api<Element[]>("/elements"),
 			api<Scene[]>("/scenes"),
 			api<DesiredShow>("/show"),
+			api<GeneralSettings>("/settings"),
 		])
 
-		setSnapshot({ devices, statuses, elements, scenes, show })
+		setSnapshot({ devices, statuses, elements, scenes, show, settings })
 	}
 
 	useEffect(() => {
@@ -197,7 +217,9 @@ function App() {
 					<button className="primary" type="submit">
 						Sign in →
 					</button>
-					<p className="fine">A private connection to your lights.</p>
+					<p className="fine">
+						<a href="/">← Guest apps</a>
+					</p>
 				</form>
 			</main>
 		)
@@ -230,12 +252,16 @@ function App() {
 								setError("")
 							}}
 						>
-							<span className="nav-icon">{["◫", "▣", "⌁", "◉", "⌘", "⚿"][i]}</span>
+							<span className="nav-icon">
+								{["◫", "▣", "⌁", "◉", "⌘", "⚙", "⚿"][i]}
+							</span>
 							{p}
 						</button>
 					))}
 				</nav>
 				<div className="sidebar-footer">
+					<a href="/">Open guest apps ↗</a>
+					<br />
 					<span className={"dot " + (connected ? "healthy" : "warning")} />
 					{connected ? "Live connection" : "Reconnecting…"}
 					<small>LOCAL NETWORK · OFFLINE READY</small>
@@ -432,6 +458,7 @@ function App() {
 				{page === "Elements" && <Elements snapshot={snapshot} run={run} />}
 				{page === "Scenes" && <Scenes snapshot={snapshot} run={run} />}
 				{page === "Lighting debugger" && <Debugger snapshot={snapshot} run={run} />}
+				{page === "General" && <General snapshot={snapshot} run={run} />}
 				{page === "Access" && <Access run={run} />}
 			</main>
 		</div>
@@ -441,6 +468,63 @@ function App() {
 type Work = {
 	snapshot: Snapshot
 	run: (work: () => Promise<unknown>, success?: string) => Promise<void>
+}
+
+function General({ snapshot, run }: Work) {
+	const { guestMode, treeElementId } = snapshot.settings
+	const [draft, setDraft] = useState<GeneralSettings>({ guestMode, treeElementId })
+
+	useEffect(() => setDraft({ guestMode, treeElementId }), [guestMode, treeElementId])
+
+	return (
+		<Panel title="Guest interaction">
+			<p className="muted">
+				Let guests play with the lights from the home page. Guest interaction controls the
+				selected tree while other elements continue their animations.
+			</p>
+			<Field label="Guest interaction mode">
+				<select
+					value={draft.guestMode}
+					onChange={(e) =>
+						setDraft({
+							...draft,
+							guestMode: e.target.value as GeneralSettings["guestMode"],
+						})
+					}
+				>
+					<option value="off">Off — normal animations</option>
+					<option value="on">On — waiting for guests</option>
+					<option value="auto">Auto — animations between turns</option>
+				</select>
+			</Field>
+			<Field label="Christmas tree element">
+				<select
+					value={draft.treeElementId ?? ""}
+					onChange={(e) => setDraft({ ...draft, treeElementId: e.target.value || null })}
+				>
+					<option value="">Select an element with circular geometry</option>
+					{snapshot.elements
+						.filter((element) => element.geometry)
+						.map((element) => (
+							<option key={element.id} value={element.id}>
+								{element.name} ({element.pixelCount} lights)
+							</option>
+						))}
+				</select>
+			</Field>
+			<p className="muted small">
+				On keeps the tree dark until a guest starts drawing. Auto restores the scene when
+				the waiting line is empty. Off immediately ends all guest turns.
+			</p>
+			<button
+				className="primary"
+				disabled={draft.guestMode !== "off" && !draft.treeElementId}
+				onClick={() => void run(() => api("/settings", "PUT", draft))}
+			>
+				Save settings
+			</button>
+		</Panel>
+	)
 }
 
 function Devices({ snapshot, run }: Work) {
@@ -1947,4 +2031,6 @@ function Access({ run }: { run: Work["run"] }) {
 	)
 }
 
-createRoot(document.getElementById("root")!).render(<App />)
+const isAdmin = location.pathname === "/admin" || location.pathname.startsWith("/admin/")
+
+createRoot(document.getElementById("root")!).render(isAdmin ? <App /> : <GuestHome />)

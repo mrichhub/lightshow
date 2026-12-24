@@ -1,10 +1,10 @@
 # Lightshow
 
-A local, distributed show controller for WS2811 LEDs. A Raspberry Pi renders logical elements at a configurable 40 FPS and sends standard RGB DDP frames to ESP32 outputs. React provides device diagnostics, configuration, scene controls and pixel debugging. All runtime assets stay on your network.
+A local, distributed show controller for WS2811 LEDs. A Raspberry Pi renders logical elements at a configurable 40 FPS and sends standard RGB DDP frames to ESP32 outputs. The web UI offers guest activities at `/` and device diagnostics, configuration, scene controls and pixel debugging at `/admin`. All runtime assets stay on your network.
 
 ```mermaid
 flowchart LR
-  Browser[React administrator] -->|HTTPS| Caddy
+  Browser[Guest and administrator browsers] -->|HTTPS| Caddy
   Caddy --> API[Fastify API]
   Caddy --> UI[Static UI]
   API --> Mongo[(MongoDB replica set)]
@@ -49,7 +49,7 @@ Check service health with `docker compose ps`. Ports 80/443 and TLS MQTT 8883 ar
 
 For an automated development example, run `pnpm demo` after startup and CA export. It enrolls the default simulator, grants the current engine address, creates a mapped element with four skipped pixels, activates an orange pulse and verifies received frames. It creates the named `demo-yard` / `demo-pulse` resources through the API. Run it on a development deployment. The manual workflow is below.
 
-1. Sign in and open **Access**. Generate an enrollment credential for `sim-yard-1`.
+1. Sign in at **`/admin`** and open **Access**. Generate an enrollment credential for `sim-yard-1`.
 2. Put the credential in the private `.env` as `SIM_PROVISIONING_TOKEN='…'`.
 3. Run `docker compose --profile simulator up -d --build esp-simulator`.
 4. The controller appears on **Dashboard**, with five-second heartbeats.
@@ -62,6 +62,16 @@ For an automated development example, run `pnpm demo` after startup and CA expor
 The simulator persists its identity in a Docker volume and uses the device Bearer token on subsequent boots. It validates both HTTPS and MQTT certificates. Compose supplies an internal `SIM_MQTT_URL` because its HTTPS DNS alias resolves to Caddy, while MQTT is a separate container.
 
 For several concurrent simulators, use separate containers (each can use UDP 4048), unique hardware identities, persistent state files/volumes, enrollment credentials and inspection host ports. On one host process namespace, assign distinct DDP ports through device configuration before starting each additional simulator. See [provisioning](docs/provisioning.md).
+
+## Let guests draw the Christmas tree
+
+In **Admin → General**, select an element with circular geometry as the Christmas tree. Save one of these guest interaction modes.
+
+- **Off** keeps the regular show running and blocks guest turns. This is the default.
+- **On** keeps the tree dark until a guest paints it.
+- **Auto** plays the current animation on the tree when the drawing queue is empty.
+
+Guests on the local network can open `/`, choose **Draw the tree**, and tap **Begin!** without signing in. The canvas lays out every string around the cone from left to right. Drag over the lights to paint them. **Stop drawing**, closing the page, or losing the connection releases the turn and advances the queue. Each guest starts with a blank tree, and the rest of the yard keeps animating throughout.
 
 ## Firmware
 

@@ -10,6 +10,8 @@ The API owns configuration writes and administrator/device authentication. A rep
 
 The engine owns active scene time, rendering, manual overrides, mappings and DDP output. The API writes desired scene selection and override definitions in the singleton `shows/desired` document; it never composes pixels. The engine acknowledges its current scene and configuration version through retained MQTT show state. Persistent `startedAt` makes elapsed scene time stable across reloads and restarts. There is no advanced playlist scheduler in this initial release.
 
+The API persists guest mode and the selected circular tree in `settings/general`. It tracks the tree drawing app's FIFO queue and validates each client's logical colors. The engine receives complete drawing snapshots as non-retained MQTT show commands with short leases. It decodes each snapshot outside the frame loop and takes over the selected element before applying administrator overrides and the usual mappings. On keeps the tree black between turns. Auto resumes the current scene at its existing elapsed time when the queue empties. Other elements keep rendering through all guest modes.
+
 An ESP knows only physical outputs and modes. In listening mode it receives a flattened RGB frame: concatenate outputs in configuration array order. `outputIndex` always refers to that array position, independently of a stable output `id`. The device translates canonical RGB into configured wire color order. Local mode uses a built-in dim rainbow and remains reachable through REST/MQTT. Element debugging stays in the central renderer and does not change a whole device's mode.
 
 ## Rendering and mappings
@@ -28,6 +30,8 @@ Receivers reject unlisted sources before handling pixel payloads. The first vali
 
 One MongoDB Change Stream per API instance fans status/configuration/show events out to SSE clients. Each client gets a complete initial snapshot. The broadcaster sends keepalives, removes disconnected clients, drops slow consumers and periodically emits freshness transitions even without heartbeats. Browsers also compute freshness from server timestamps. On stream errors the API reconnects and sends a reconciliation snapshot. Events are ephemeral; browser reconnection always starts with a new snapshot rather than relying on replay IDs.
 
+Guest apps use app-specific endpoints and a separate SSE stream for each turn. The tree app holds one active session and a bounded waiting line in the single API process. Stream closure or a missed client heartbeat releases the slot. The next guest starts with a blank drawing. API restarts clear the queue, and the engine's lease expires if guest commands stop arriving.
+
 Configuration persistence completes before a QoS 1 notification. The API's Change Stream also publishes notifications for committed device/configuration changes. A device compares versions and fetches the REST configuration. Reconnect fetches and heartbeat version comparisons recover missed MQTT notifications. Commands are never retained. The engine listens for MQTT notifications and reconciles MongoDB every five seconds, including new device addresses; database failures leave the last fully validated renderer in place and make its health endpoint fail when reconciliation remains stale.
 
 Heartbeats carry connectivity and operational diagnostics separately. Online is at most ten seconds old, warning is ten to twenty seconds, and offline is over twenty seconds. A current heartbeat can still have degraded operational health due to a last error, disconnected interface or low heap. No unbounded heartbeat history is retained.
@@ -35,6 +39,8 @@ Heartbeats carry connectivity and operational diagnostics separately. Online is 
 ## Authentication boundaries
 
 Administrators use an Argon2id password and opaque server-side sessions with expiry and immediate revocation. Cookies use the `__Host-` prefix, Secure, HttpOnly, SameSite=Strict and Path=/. Cookie mutations, including login, require an exact configured Origin. Script/Swagger tokens are independent random 256-bit opaque values, hashed in the credentials collection and separately revocable. Login rate limits use the direct connection peer; behind Caddy this deliberately limits the whole local deployment rather than trusting forwarded addresses from arbitrary callers.
+
+Guest mutations require the configured Origin. A guest receives a random Bearer credential in the turn's private SSE stream. The API stores only its hash in memory. The credential is scoped to that app and turn, and ends with the session.
 
 Device enrollment requires an expiring, one-use token bound to an exact hardware identity, issued by an authenticated administrator. Identity and credential creation plus token consumption occur transactionally. A public MAC never grants enrollment or replacement. Subsequent init calls require the existing REST token. If first enrollment loses its response, the administrator revokes/deletes the orphan record and reissues enrollment; retrying the consumed token reveals no secret. Tokens cannot be recovered from the database because only their SHA-256 hashes are stored. The random token entropy makes an adaptive password hash unnecessary for these opaque tokens.
 

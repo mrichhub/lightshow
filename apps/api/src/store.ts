@@ -1,5 +1,13 @@
 import { MongoClient, type Db, type ClientSession } from "mongodb"
-import type { Device, DeviceStatus, Element, Scene, DesiredShow } from "@lightshow/models"
+import {
+	defaultGeneralSettings,
+	type Device,
+	type DeviceStatus,
+	type Element,
+	type Scene,
+	type DesiredShow,
+	type GeneralSettings,
+} from "@lightshow/models"
 
 export interface Credential {
 	_id: string
@@ -26,6 +34,7 @@ export function collections(db: Db) {
 		credentials: db.collection<Credential>("credentials"),
 		sessions: db.collection<Session>("sessions"),
 		shows: db.collection<DesiredShow & { _id: string }>("shows"),
+		settings: db.collection<GeneralSettings & { _id: string }>("settings"),
 		locks: db.collection<{ _id: string; revision: number }>("locks"),
 	}
 }
@@ -51,6 +60,11 @@ export async function openDatabase(url: string): Promise<{ client: MongoClient; 
 	])
 
 	await c.locks.updateOne({ _id: "mapping" }, { $setOnInsert: { revision: 0 } }, { upsert: true })
+	await c.settings.updateOne(
+		{ _id: "general" },
+		{ $setOnInsert: defaultGeneralSettings },
+		{ upsert: true },
+	)
 
 	await c.shows.updateOne(
 		{ _id: "desired" },

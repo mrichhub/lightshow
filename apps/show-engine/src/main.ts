@@ -6,6 +6,8 @@ import { collections } from "../../api/src/store.js"
 import { connectBus, topics } from "@lightshow/messaging"
 import { DdpEncoder } from "@lightshow/ddp"
 import { Renderer } from "./renderer.js"
+import { GuestDrawingSchema, defaultGeneralSettings, type GuestDrawing } from "@lightshow/models"
+import { Value } from "@sinclair/typebox/value"
 
 const fps = Number(process.env.TARGET_FPS ?? 40)
 
@@ -26,6 +28,8 @@ const udp = dgram.createSocket("udp4")
 udp.on("error", (e) => console.error("DDP transport", e))
 
 let renderer: Renderer | undefined
+
+let guestDrawing: GuestDrawing | null = null
 
 let started = Date.now()
 
@@ -52,12 +56,13 @@ function reload(): Promise<void> {
 		while (dirty) {
 			dirty = false
 
-			const [devices, elements, scenes, statuses, show] = await Promise.all([
+			const [devices, elements, scenes, statuses, show, settings] = await Promise.all([
 				c.devices.find({ revoked: { $ne: true } }).toArray(),
 				c.elements.find({}, { projection: { _id: 0 } }).toArray(),
 				c.scenes.find().toArray(),
 				c.statuses.find().toArray(),
 				c.shows.findOne({ _id: "desired" }),
+				c.settings.findOne({ _id: "general" }),
 			])
 			// Revoked devices retain mapping definitions so other devices in a spanning element keep working.
 			const all = await c.devices.find().toArray()
@@ -66,7 +71,9 @@ function reload(): Promise<void> {
 				elements,
 				scenes.find((s) => s.id === show?.sceneId) ?? null,
 				show?.overrides ?? [],
+				settings ?? defaultGeneralSettings,
 			)
+			next.setGuestDrawing(guestDrawing)
 			const destinations = devices
 				.filter((d) => d.config.mode === "listening")
 				.flatMap((d) => {
@@ -102,10 +109,27 @@ function reload(): Promise<void> {
 
 await bus.client!.subscribeAsync([topics.showCommand, topics.config], { qos: 1 })
 
-bus.client!.on(
-	"message",
-	() => void reload().catch((e) => console.error("Configuration reload", e)),
-)
+bus.client!.on("message", (topic, payload) => {
+	if (topic === topics.showCommand) {
+		try {
+			const message = JSON.parse(payload.toString())
+
+			if (message?.type === "guestDrawing") {
+				if (message.drawing === null || Value.Check(GuestDrawingSchema, message.drawing)) {
+					guestDrawing = message.drawing
+					renderer?.setGuestDrawing(guestDrawing)
+				}
+
+				return
+			}
+		} catch (error) {
+			console.error("Invalid show command", error)
+			return
+		}
+	}
+
+	void reload().catch((e) => console.error("Configuration reload", e))
+})
 
 bus.client!.on("connect", () => void reload().catch(console.error))
 

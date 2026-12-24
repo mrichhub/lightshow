@@ -12,6 +12,7 @@ import {
 	ConfigSchema,
 	DeviceId,
 	ElementSchema,
+	GeneralSettingsSchema,
 	HeartbeatSchema,
 	Id,
 	OverrideSchema,
@@ -20,12 +21,14 @@ import {
 	ShowSchema,
 	compileMappings,
 	defaultConfig,
+	defaultGeneralSettings,
 	validateConfig,
 	validateEffectGeometry,
 	validateEffectParams,
 	type ConfigInput,
 	type DeviceConfig,
 	type Element,
+	type GeneralSettings,
 	type Heartbeat,
 	type Override,
 	type Scene,
@@ -34,8 +37,13 @@ import { token, tokenHash, uniqueDeviceId } from "@lightshow/models/security"
 import { type Bus, topics } from "@lightshow/messaging"
 import { collections, mappingTransaction } from "./store.js"
 import { Events } from "./events.js"
+import { GuestTreeDrawing, registerTreeDrawing } from "./guest.js"
 
 declare module "fastify" {
+	interface FastifyContextConfig {
+		guest?: boolean
+	}
+
 	interface FastifyRequest {
 		principal?: {
 			kind: "admin" | "device"
@@ -114,6 +122,7 @@ export async function createApp(db: Db, client: MongoClient, bus: Bus, config: A
 	})
 	const c = collections(db)
 	const events = new Events(db, bus, (error) => app.log.error(error))
+	const tree = new GuestTreeDrawing(db, bus, (error) => app.log.error(error))
 
 	await app.register(cookie)
 	await app.register(rateLimit, { global: false })
@@ -149,6 +158,12 @@ export async function createApp(db: Db, client: MongoClient, bus: Bus, config: A
 
 	app.addHook("onRequest", async (req) => {
 		const path = req.url.split("?")[0]!
+
+		if (req.routeOptions.config.guest) {
+			if (req.headers.origin !== config.origin) fault(403, "Origin must match PUBLIC_ORIGIN")
+
+			return
+		}
 
 		if (path === "/v1/health" || path === "/v1/auth/login" || path === "/v1/devices/init")
 			return
@@ -249,6 +264,47 @@ export async function createApp(db: Db, client: MongoClient, bus: Bus, config: A
 		{ schema: { response: { 200: Type.Object({ authenticated: Type.Boolean() }) } } },
 		async () => ({ authenticated: true }),
 	)
+
+	app.get(
+		"/v1/settings",
+		{ schema: { response: { 200: GeneralSettingsSchema } } },
+		async () =>
+			(await c.settings.findOne({ _id: "general" }, { projection: { _id: 0 } })) ??
+			defaultGeneralSettings,
+	)
+
+	app.put(
+		"/v1/settings",
+		{ schema: { body: GeneralSettingsSchema, response: { 200: GeneralSettingsSchema } } },
+		async (req) => {
+			const settings = req.body as GeneralSettings
+
+			await mappingTransaction(db, client, async (session) => {
+				if (settings.guestMode !== "off" && !settings.treeElementId)
+					fault(400, "Select a circular tree element before enabling guest play")
+
+				if (settings.treeElementId) {
+					const element = await c.elements.findOne(
+						{ _id: settings.treeElementId },
+						{ session },
+					)
+
+					if (!element?.geometry) fault(400, "Select an element with circular geometry")
+				}
+
+				await c.settings.replaceOne({ _id: "general" }, settings, { upsert: true, session })
+			})
+
+			await tree.refresh()
+			await bus
+				.publish(topics.config, { collection: "settings" })
+				.catch((e) => app.log.error(e))
+
+			return settings
+		},
+	)
+
+	registerTreeDrawing(app, tree)
 
 	app.post(
 		"/v1/auth/tokens",
@@ -663,6 +719,11 @@ export async function createApp(db: Db, client: MongoClient, bus: Bus, config: A
 
 			if (pathId && !exists) fault(404, "Element not found")
 
+			const settings = await c.settings.findOne({ _id: "general" }, { session })
+
+			if (settings?.treeElementId === el.id && !el.geometry)
+				fault(409, "Select another guest drawing element before removing circular geometry")
+
 			const all = await c.elements
 				.find({ _id: { $ne: el.id } }, { session, projection: { _id: 0 } })
 				.toArray()
@@ -689,6 +750,8 @@ export async function createApp(db: Db, client: MongoClient, bus: Bus, config: A
 			await c.elements.replaceOne({ _id: el.id }, el, { upsert: true, session })
 		})
 
+		await tree.refresh()
+
 		return el
 	}
 
@@ -711,6 +774,11 @@ export async function createApp(db: Db, client: MongoClient, bus: Bus, config: A
 			const id = (req.params as { id: string }).id
 
 			await mappingTransaction(db, client, async (session) => {
+				const settings = await c.settings.findOne({ _id: "general" }, { session })
+
+				if (settings?.treeElementId === id)
+					fault(409, "Remove the tree selection in General settings first")
+
 				if (await c.scenes.findOne({ "effects.targets": id }, { session }))
 					fault(409, "Remove scene references first")
 
@@ -902,9 +970,13 @@ export async function createApp(db: Db, client: MongoClient, bus: Bus, config: A
 		events.send(response, "snapshot", await events.snapshot())
 	})
 
-	app.addHook("preClose", async () => events.close())
+	app.addHook("preClose", async () => {
+		tree.close()
+		await events.close()
+	})
 	await app.ready()
 	events.start()
+	tree.start()
 
 	return app
 }
