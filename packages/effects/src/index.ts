@@ -76,6 +76,65 @@ function compileSparkle(percent: number, maxBrightness: number, seed: number) {
 	}
 }
 
+function compileCometRain(
+	params: Effect["params"],
+	{ columns, levels }: CircularGeometry,
+): RenderEffect {
+	const colors = (params.colors ?? [params.color ?? "#ffffff"]).map(colorRGB)
+	const duration = params.durationMs ?? 2000
+	const seed = params.seed ?? 1
+	const trail = params.trailLength ?? 15
+	const brightness = params.maxBrightness ?? 1
+	const spacing = duration / Math.ceil(columns / 4)
+	const head = [0.25, 0.65, 1, 0.65, 0.25]
+
+	// Reconstruct only launches that can still be visible, even after a scene reload.
+	return (pixels, time) => {
+		if (pixels.length !== columns * levels * 3)
+			throw new Error("Geometry dimensions do not match effect buffer")
+
+		pixels.fill(0)
+
+		const first = Math.max(0, Math.floor((time - duration * 1.5) / spacing))
+		const last = Math.floor(time / spacing)
+
+		for (let launch = first; launch <= last; launch++) {
+			const key = seed + launch * 4
+			const start = (launch + (launch === 0 ? 0 : hash(key) * 0.8)) * spacing
+			const progress = (time - start) / (duration * (0.5 + hash(key + 1)))
+
+			if (progress < 0 || progress >= 1) continue
+
+			const column = Math.floor(hash(key + 2) * columns) % columns
+			const index =
+				params.trailMode === "random"
+					? Math.floor(hash(key + 3) * colors.length)
+					: Math.floor(start / 15000)
+			const color = colors[index % colors.length]!
+			const front = Math.floor(progress * (levels + head.length + trail - 1))
+
+			for (let offset = 0; offset < head.length + trail; offset++) {
+				const level = levels - 1 - front + offset
+
+				if (level < 0 || level >= levels) continue
+
+				const pixel = (column * levels + level) * 3
+				const intensity = brightness * (head[offset] ?? 1 - (offset - head.length) / trail)
+
+				// Overlapping comets share a string without dimming the brighter head.
+				for (let channel = 0; channel < 3; channel++) {
+					const value = offset < head.length ? 255 : color[channel]!
+
+					pixels[pixel + channel] = Math.max(
+						pixels[pixel + channel]!,
+						byte(value * intensity),
+					)
+				}
+			}
+		}
+	}
+}
+
 export function compileEffect(effect: Effect, geometry?: CircularGeometry): RenderEffect {
 	validateEffectParams(effect)
 	validateEffectGeometry(effect, geometry)
@@ -89,6 +148,15 @@ export function compileEffect(effect: Effect, geometry?: CircularGeometry): Rend
 	const seed = effect.params.seed ?? 1
 	const sparklePercent = effect.params.sparklePercent ?? 0
 	const sparkle = sparklePercent > 0 ? compileSparkle(sparklePercent, max, seed) : undefined
+	if (effect.type === "cometRain") {
+		const rain = compileCometRain(effect.params, geometry!)
+
+		return (pixels, time, frameIndex) => {
+			rain(pixels, time)
+			sparkle?.(pixels, frameIndex)
+		}
+	}
+
 	const smoothRed = effect.params.smoothRed ?? false
 	const spatial = requiresCircularGeometry(effect) ? geometry : undefined
 	const direction = effect.params.direction

@@ -176,6 +176,7 @@ export const EffectSchema = Type.Object(
 					"gradient",
 					"spiral",
 					"snowfall",
+					"cometRain",
 				] as const
 			).map((v) => Type.Literal(v)),
 		),
@@ -185,6 +186,10 @@ export const EffectSchema = Type.Object(
 				color: Type.Optional(Color),
 				color2: Type.Optional(Color),
 				colors: Type.Optional(Type.Array(Color, { minItems: 1, maxItems: 16 })),
+				trailMode: Type.Optional(
+					Type.Union([Type.Literal("cycle"), Type.Literal("random")]),
+				),
+				trailLength: Type.Optional(integer(10, 20)),
 				colorMode: Type.Optional(
 					Type.Union([Type.Literal("transition"), Type.Literal("bands")]),
 				),
@@ -231,7 +236,8 @@ export function requiresCircularGeometry(effect: Effect): boolean {
 		effect.params.direction !== undefined ||
 		effect.type === "gradient" ||
 		effect.type === "spiral" ||
-		effect.type === "snowfall"
+		effect.type === "snowfall" ||
+		effect.type === "cometRain"
 	)
 }
 

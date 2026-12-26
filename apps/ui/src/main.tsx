@@ -1252,10 +1252,12 @@ function Elements({ snapshot, run }: Work) {
 	)
 }
 
-function SpiralSettings({
+function EffectColors({
+	comet,
 	params,
 	update,
 }: {
+	comet: boolean
 	params: Effect["params"]
 	update: (params: Effect["params"]) => void
 }) {
@@ -1265,23 +1267,54 @@ function SpiralSettings({
 
 	return (
 		<fieldset>
-			<legend>Spiral colors</legend>
-			<Field label="Color mode">
-				<select
-					value={params.colorMode ?? "transition"}
-					onChange={(e) =>
-						update({ colorMode: e.target.value as Effect["params"]["colorMode"] })
-					}
-				>
-					<option value="transition">Transition between colors</option>
-					<option value="bands">Individual bands</option>
-				</select>
-			</Field>
-			<p className="muted small">
-				{individualBands
-					? "Each color forms its own rotating band, with a one-pixel blend between colors. Increase band width to fill the gaps."
-					: "Colors rotate in order, fading from the top to the base."}
-			</p>
+			<legend>{comet ? "Comet trails" : "Spiral colors"}</legend>
+			{comet ? (
+				<div className="form-grid">
+					<Field label="Trail color mode">
+						<select
+							value={params.trailMode ?? "cycle"}
+							onChange={(e) =>
+								update({
+									trailMode: e.target.value as Effect["params"]["trailMode"],
+								})
+							}
+						>
+							<option value="cycle">Next color every 15 seconds</option>
+							<option value="random">Random color per comet</option>
+						</select>
+					</Field>
+					<Field label="Trail length (pixels)">
+						<input
+							type="number"
+							min="10"
+							max="20"
+							value={params.trailLength ?? 15}
+							onChange={(e) => update({ trailLength: Number(e.target.value) })}
+						/>
+					</Field>
+				</div>
+			) : (
+				<>
+					<Field label="Color mode">
+						<select
+							value={params.colorMode ?? "transition"}
+							onChange={(e) =>
+								update({
+									colorMode: e.target.value as Effect["params"]["colorMode"],
+								})
+							}
+						>
+							<option value="transition">Transition between colors</option>
+							<option value="bands">Individual bands</option>
+						</select>
+					</Field>
+					<p className="muted small">
+						{individualBands
+							? "Each color forms its own rotating band, with a one-pixel blend between colors. Increase band width to fill the gaps."
+							: "Colors rotate in order, fading from the top to the base."}
+					</p>
+				</>
+			)}
 			<div className="form-grid">
 				{colors.map((color, index) => (
 					<div key={index}>
@@ -1317,7 +1350,7 @@ function SpiralSettings({
 					+ Add color
 				</button>
 			</div>
-			{!individualBands && (
+			{!comet && !individualBands && (
 				<div className="form-grid">
 					<Field label="Change color every (seconds)">
 						<input
@@ -1473,8 +1506,11 @@ function Scenes({ snapshot, run }: Work) {
 											"gradient",
 											"spiral",
 											"snowfall",
+											"cometRain",
 										].map((type) => (
-											<option key={type}>{type}</option>
+											<option key={type} value={type}>
+												{type === "cometRain" ? "Comet Rain" : type}
+											</option>
 										))}
 									</select>
 								</Field>
@@ -1629,7 +1665,7 @@ function Scenes({ snapshot, run }: Work) {
 										/>
 									</Field>
 								)}
-								{effect.type !== "spiral" && (
+								{effect.type !== "spiral" && effect.type !== "cometRain" && (
 									<>
 										<Field label="Color">
 											<input
@@ -1665,7 +1701,9 @@ function Scenes({ snapshot, run }: Work) {
 									label={
 										effect.type === "spiral"
 											? "Rotation duration (milliseconds)"
-											: "Duration (milliseconds)"
+											: effect.type === "cometRain"
+												? "Average flight time (milliseconds)"
+												: "Duration (milliseconds)"
 									}
 								>
 									<input
@@ -1682,23 +1720,25 @@ function Scenes({ snapshot, run }: Work) {
 										}
 									/>
 								</Field>
-								<Field label="Minimum brightness">
-									<input
-										type="number"
-										min="0"
-										max="1"
-										step="0.05"
-										value={effect.params.minBrightness ?? 0.1}
-										onChange={(e) =>
-											update(i, {
-												params: {
-													...effect.params,
-													minBrightness: Number(e.target.value),
-												},
-											})
-										}
-									/>
-								</Field>
+								{effect.type !== "cometRain" && (
+									<Field label="Minimum brightness">
+										<input
+											type="number"
+											min="0"
+											max="1"
+											step="0.05"
+											value={effect.params.minBrightness ?? 0.1}
+											onChange={(e) =>
+												update(i, {
+													params: {
+														...effect.params,
+														minBrightness: Number(e.target.value),
+													},
+												})
+											}
+										/>
+									</Field>
+								)}
 								<Field label="Maximum brightness">
 									<input
 										type="number"
@@ -1737,8 +1777,9 @@ function Scenes({ snapshot, run }: Work) {
 									</small>
 								</Field>
 							</div>
-							{effect.type === "spiral" && (
-								<SpiralSettings
+							{(effect.type === "spiral" || effect.type === "cometRain") && (
+								<EffectColors
+									comet={effect.type === "cometRain"}
 									params={effect.params}
 									update={(params) =>
 										update(i, { params: { ...effect.params, ...params } })
