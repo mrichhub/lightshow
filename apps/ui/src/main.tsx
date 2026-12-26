@@ -1297,6 +1297,7 @@ function EffectColors({
 								})
 							}
 						>
+							<option value="cycle10">Next color every 10 seconds</option>
 							<option value="cycle">Next color every 15 seconds</option>
 							<option value="random">Random color per comet</option>
 						</select>

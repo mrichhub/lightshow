@@ -87,6 +87,7 @@ function compileCometRain(
 	const trail = params.trailLength ?? 15
 	const brightness = params.maxBrightness ?? 1
 	const count = params.cometCount
+	const interval = params.trailMode === "cycle10" ? 10000 : 15000
 	const spacing = duration / Math.ceil(columns / 4)
 	const length = head + trail
 	const center = Math.floor((head - 1) / 2)
@@ -112,7 +113,7 @@ function compileCometRain(
 		const index =
 			params.trailMode === "random"
 				? Math.floor(hash(key + 3) * colors.length)
-				: Math.max(0, Math.floor(start / 15000))
+				: Math.max(0, Math.floor(start / interval))
 		const color = colors[index % colors.length]!
 		const front = Math.round(progress * (levels + length - 2))
 

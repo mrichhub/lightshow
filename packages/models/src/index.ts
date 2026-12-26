@@ -187,7 +187,11 @@ export const EffectSchema = Type.Object(
 				color2: Type.Optional(Color),
 				colors: Type.Optional(Type.Array(Color, { minItems: 1, maxItems: 16 })),
 				trailMode: Type.Optional(
-					Type.Union([Type.Literal("cycle"), Type.Literal("random")]),
+					Type.Union([
+						Type.Literal("cycle"),
+						Type.Literal("cycle10"),
+						Type.Literal("random"),
+					]),
 				),
 				cometCount: Type.Optional(integer(1, 256)),
 				headLength: Type.Optional(integer(1, 15)),

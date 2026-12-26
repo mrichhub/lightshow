@@ -637,7 +637,8 @@ test("comet trails keep their launch colors across windows and renderer reloads"
 	const pixels = new Uint8Array(16 * 64 * 3)
 	const colors = ["#ff0000", "#0000ff"]
 
-	for (const trailMode of ["cycle", "random"] as const) {
+	for (const trailMode of ["cycle", "cycle10", "random"] as const) {
+		const boundary = trailMode === "cycle10" ? 10000 : 15000
 		const effect: Effect = {
 			type: "cometRain",
 			targets: ["tree"],
@@ -646,7 +647,7 @@ test("comet trails keep their launch colors across windows and renderer reloads"
 		const render = compileEffect(effect, geometry)
 		const trails = new Set<string>()
 
-		for (let time = 13000; time < 18000; time += 25) {
+		for (let time = boundary - 2000; time < boundary + 3000; time += 25) {
 			render(pixels, time)
 
 			for (let i = 0; i < pixels.length; i += 3) {
@@ -655,12 +656,12 @@ test("comet trails keep their launch colors across windows and renderer reloads"
 				if (pixels[i + 2]) trails.add("blue")
 			}
 
-			if (time === 14975) {
-				if (trailMode === "cycle") assert.deepEqual([...trails], ["red"])
+			if (time === boundary - 25) {
+				if (trailMode !== "random") assert.deepEqual([...trails], ["red"])
 				else assert.equal(trails.size, 2)
 			}
 
-			if (time === 16200) {
+			if (time === boundary + 1200) {
 				const replay = new Uint8Array(pixels.length)
 
 				compileEffect(effect, geometry)(replay, time)
