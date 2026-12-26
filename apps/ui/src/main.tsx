@@ -1270,6 +1270,24 @@ function EffectColors({
 			<legend>{comet ? "Comet trails" : "Spiral colors"}</legend>
 			{comet ? (
 				<div className="form-grid">
+					<Field label="Comets at a time (per tree)">
+						<input
+							type="number"
+							min="1"
+							max="256"
+							placeholder="Auto"
+							value={params.cometCount ?? ""}
+							onChange={(e) =>
+								update({
+									cometCount:
+										e.target.value === "" ? undefined : Number(e.target.value),
+								})
+							}
+						/>
+						<small>
+							Leave blank for an average of one comet per four strings, rounded up.
+						</small>
+					</Field>
 					<Field label="Trail color mode">
 						<select
 							value={params.trailMode ?? "cycle"}

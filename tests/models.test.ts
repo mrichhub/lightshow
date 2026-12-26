@@ -284,3 +284,14 @@ test("sparkle percentage is optional and supports only disjoint-frame densities"
 		assert.ok(!Value.Check(EffectSchema, effect))
 	}
 })
+
+test("comet count is optional and bounded to whole flights", () => {
+	for (const cometCount of [undefined, 0, 1, 1.5, 256, 257]) {
+		const effect = { type: "cometRain", targets: ["tree"], params: { cometCount } }
+
+		assert.equal(
+			Value.Check(EffectSchema, effect),
+			cometCount === undefined || cometCount === 1 || cometCount === 256,
+		)
+	}
+})

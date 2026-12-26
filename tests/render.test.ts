@@ -629,3 +629,35 @@ test("comet trails keep their launch colors across windows and renderer reloads"
 		}
 	}
 })
+
+test("fixed comet counts replace finished flights immediately and allow shared strings", () => {
+	const geometry = { type: "circular", columns: 2, levels: 64 } as const
+	const pixels = new Uint8Array(geometry.columns * geometry.levels * 3)
+
+	for (const cometCount of [1, 2, 3]) {
+		const effect: Effect = {
+			type: "cometRain",
+			targets: ["tree"],
+			params: { cometCount, colors: ["#ff0000"] },
+		}
+		const render = compileEffect(effect, geometry)
+		let mostHeads = 0
+
+		for (let time = 0; time < 20000; time += 25) {
+			render(pixels, time)
+			assert.ok(pixels.some(Boolean))
+
+			const heads = pixels.filter((value, index) => index % 3 === 1 && value === 255).length
+
+			assert.ok(heads <= cometCount)
+			mostHeads = Math.max(mostHeads, heads)
+		}
+
+		assert.equal(mostHeads, cometCount)
+
+		const replay = new Uint8Array(pixels.length)
+
+		compileEffect(effect, geometry)(replay, 19975)
+		assert.deepEqual(replay, pixels)
+	}
+})

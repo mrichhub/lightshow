@@ -85,8 +85,38 @@ function compileCometRain(
 	const seed = params.seed ?? 1
 	const trail = params.trailLength ?? 15
 	const brightness = params.maxBrightness ?? 1
+	const count = params.cometCount
 	const spacing = duration / Math.ceil(columns / 4)
 	const head = [0.25, 0.65, 1, 0.65, 0.25]
+
+	function drawComet(pixels: Uint8Array, key: number, start: number, progress: number) {
+		const column = Math.floor(hash(key + 2) * columns) % columns
+		const index =
+			params.trailMode === "random"
+				? Math.floor(hash(key + 3) * colors.length)
+				: Math.max(0, Math.floor(start / 15000))
+		const color = colors[index % colors.length]!
+		const front = Math.floor(progress * (levels + head.length + trail - 1))
+
+		for (let offset = 0; offset < head.length + trail; offset++) {
+			const level = levels - 1 - front + offset
+
+			if (level < 0 || level >= levels) continue
+
+			const pixel = (column * levels + level) * 3
+			const intensity = brightness * (head[offset] ?? 1 - (offset - head.length) / trail)
+
+			// Overlapping comets share a string without dimming the brighter head.
+			for (let channel = 0; channel < 3; channel++) {
+				const value = offset < head.length ? 255 : color[channel]!
+
+				pixels[pixel + channel] = Math.max(
+					pixels[pixel + channel]!,
+					byte(value * intensity),
+				)
+			}
+		}
+	}
 
 	// Reconstruct only launches that can still be visible, even after a scene reload.
 	return (pixels, time) => {
@@ -94,6 +124,26 @@ function compileCometRain(
 			throw new Error("Geometry dimensions do not match effect buffer")
 
 		pixels.fill(0)
+
+		if (count !== undefined) {
+			// Each slot runs two flights per cycle. A random split varies their
+			// speeds while keeping the current flight directly seekable.
+			const period = duration * 2
+
+			for (let slot = 0; slot < count; slot++) {
+				const phase = (slot * period) / count
+				const cycle = Math.floor((time + phase) / period)
+				const start = cycle * period - phase
+				const age = time - start
+				const key = seed + (cycle * count + slot) * 8
+				const split = duration * (0.5 + hash(key + 1))
+
+				if (age < split) drawComet(pixels, key, start, age / split)
+				else drawComet(pixels, key + 4, start + split, (age - split) / (period - split))
+			}
+
+			return
+		}
 
 		const first = Math.max(0, Math.floor((time - duration * 1.5) / spacing))
 		const last = Math.floor(time / spacing)
@@ -105,32 +155,7 @@ function compileCometRain(
 
 			if (progress < 0 || progress >= 1) continue
 
-			const column = Math.floor(hash(key + 2) * columns) % columns
-			const index =
-				params.trailMode === "random"
-					? Math.floor(hash(key + 3) * colors.length)
-					: Math.floor(start / 15000)
-			const color = colors[index % colors.length]!
-			const front = Math.floor(progress * (levels + head.length + trail - 1))
-
-			for (let offset = 0; offset < head.length + trail; offset++) {
-				const level = levels - 1 - front + offset
-
-				if (level < 0 || level >= levels) continue
-
-				const pixel = (column * levels + level) * 3
-				const intensity = brightness * (head[offset] ?? 1 - (offset - head.length) / trail)
-
-				// Overlapping comets share a string without dimming the brighter head.
-				for (let channel = 0; channel < 3; channel++) {
-					const value = offset < head.length ? 255 : color[channel]!
-
-					pixels[pixel + channel] = Math.max(
-						pixels[pixel + channel]!,
-						byte(value * intensity),
-					)
-				}
-			}
+			drawComet(pixels, key, start, progress)
 		}
 	}
 }
