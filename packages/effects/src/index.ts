@@ -87,7 +87,16 @@ function compileCometRain(
 	const brightness = params.maxBrightness ?? 1
 	const count = params.cometCount
 	const spacing = duration / Math.ceil(columns / 4)
-	const head = [0.25, 0.65, 1, 0.65, 0.25]
+	const fade = Float64Array.from({ length: trail + 1 }, (_, offset) => {
+		const remaining = 1 - offset / (trail + 1)
+
+		return brightness * remaining * remaining
+	})
+	const period = duration * 2
+	const phases = Float64Array.from(
+		{ length: count ?? 0 },
+		(_, slot) => hash(seed + slot) * period,
+	)
 
 	function drawComet(pixels: Uint8Array, key: number, start: number, progress: number) {
 		const column = Math.floor(hash(key + 2) * columns) % columns
@@ -96,19 +105,19 @@ function compileCometRain(
 				? Math.floor(hash(key + 3) * colors.length)
 				: Math.max(0, Math.floor(start / 15000))
 		const color = colors[index % colors.length]!
-		const front = Math.floor(progress * (levels + head.length + trail - 1))
+		const front = Math.round(progress * (levels + trail - 1))
 
-		for (let offset = 0; offset < head.length + trail; offset++) {
+		for (let offset = 0; offset <= trail; offset++) {
 			const level = levels - 1 - front + offset
 
 			if (level < 0 || level >= levels) continue
 
 			const pixel = (column * levels + level) * 3
-			const intensity = brightness * (head[offset] ?? 1 - (offset - head.length) / trail)
+			const intensity = fade[offset]!
 
 			// Overlapping comets share a string without dimming the brighter head.
 			for (let channel = 0; channel < 3; channel++) {
-				const value = offset < head.length ? 255 : color[channel]!
+				const value = offset === 0 ? 255 : color[channel]!
 
 				pixels[pixel + channel] = Math.max(
 					pixels[pixel + channel]!,
@@ -128,10 +137,8 @@ function compileCometRain(
 		if (count !== undefined) {
 			// Each slot runs two flights per cycle. A random split varies their
 			// speeds while keeping the current flight directly seekable.
-			const period = duration * 2
-
 			for (let slot = 0; slot < count; slot++) {
-				const phase = (slot * period) / count
+				const phase = phases[slot]!
 				const cycle = Math.floor((time + phase) / period)
 				const start = cycle * period - phase
 				const age = time - start
@@ -145,12 +152,12 @@ function compileCometRain(
 			return
 		}
 
-		const first = Math.max(0, Math.floor((time - duration * 1.5) / spacing))
+		const first = Math.floor((time - duration * 1.5) / spacing)
 		const last = Math.floor(time / spacing)
 
 		for (let launch = first; launch <= last; launch++) {
 			const key = seed + launch * 4
-			const start = (launch + (launch === 0 ? 0 : hash(key) * 0.8)) * spacing
+			const start = (launch + hash(key)) * spacing
 			const progress = (time - start) / (duration * (0.5 + hash(key + 1)))
 
 			if (progress < 0 || progress >= 1) continue
