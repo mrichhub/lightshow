@@ -492,6 +492,7 @@ test("sparkle overlays white for one frame on every effect, including across ren
 		minBrightness: 0.2,
 		maxBrightness: 0.6,
 		cometCount: 1,
+		headLength: 1,
 	}
 
 	for (const type of [
@@ -554,14 +555,26 @@ test("a single-pixel effect can sparkle and always restores its original color",
 	assert.deepEqual([...pixels], [255, 0, 0])
 })
 
-test("comet rain follows the 2025 tree's single bright point and quadratic fade", () => {
+test("comet rain centers the white peak and fades the full colored trail independently", () => {
 	const geometry = { type: "circular", columns: 4, levels: 46 } as const
 
-	for (const trailLength of [10, 14, 20]) {
+	for (const [headLength, trailLength] of [
+		[1, 10],
+		[undefined, 14],
+		[8, 15],
+		[15, 20],
+	] as const) {
+		const head = headLength ?? 7
 		const effect: Effect = {
 			type: "cometRain",
 			targets: ["tree"],
-			params: { colors: ["#ff0000"], trailLength, cometCount: 1, maxBrightness: 0.8 },
+			params: {
+				colors: ["#ff0000"],
+				headLength,
+				trailLength,
+				cometCount: 1,
+				maxBrightness: 0.8,
+			},
 		}
 
 		assert.throws(() => compileEffect(effect), /circular/)
@@ -575,7 +588,7 @@ test("comet rain follows the 2025 tree's single bright point and quadratic fade"
 			render(pixels, time)
 			const first = pixels.findIndex(Boolean) / 3
 
-			if (pixels[first * 3 + 1] !== 204) {
+			if (!pixels[first * 3 + 1]) {
 				if (previous >= 0 && previous % geometry.levels === 0) exited = true
 				previous = -1
 				continue
@@ -586,12 +599,28 @@ test("comet rain follows the 2025 tree's single bright point and quadratic fade"
 
 			if (first % geometry.levels !== 10) continue
 
-			assert.ok(pixels.slice((first + trailLength + 1) * 3).every((value) => value === 0))
-			assert.deepEqual(Array.from(pixels.slice(first * 3, first * 3 + 3)), [204, 204, 204])
-
-			for (let i = 1; i <= trailLength; i++) {
+			assert.ok(pixels.slice((first + trailLength + head) * 3).every((value) => value === 0))
+			const whites = []
+			for (let i = 0; i < head; i++) {
 				const offset = (first + i) * 3
-				const red = Math.round(204 * (1 - i / (trailLength + 1)) ** 2)
+				const white = pixels[offset]!
+
+				assert.ok(white >= 112)
+				assert.deepEqual(Array.from(pixels.slice(offset, offset + 3)), [
+					white,
+					white,
+					white,
+				])
+				whites.push(white)
+			}
+
+			assert.deepEqual(whites, [...whites].reverse())
+			assert.equal(whites[Math.floor(head / 2)], 204)
+			if (head > 2) assert.ok(whites[0]! < 204)
+
+			for (let i = 0; i < trailLength; i++) {
+				const offset = (first + head + i) * 3
+				const red = Math.round(204 * ((trailLength - i) / trailLength) ** 2)
 
 				assert.deepEqual(Array.from(pixels.slice(offset, offset + 3)), [red, 0, 0])
 			}
@@ -631,7 +660,7 @@ test("comet trails keep their launch colors across windows and renderer reloads"
 				else assert.equal(trails.size, 2)
 			}
 
-			if (time === 16000) {
+			if (time === 16200) {
 				const replay = new Uint8Array(pixels.length)
 
 				compileEffect(effect, geometry)(replay, time)

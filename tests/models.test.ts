@@ -295,3 +295,11 @@ test("comet count is optional and bounded to whole flights", () => {
 		)
 	}
 })
+
+test("white comet heads accept one through fifteen whole pixels", () => {
+	for (const headLength of [0, 1, 2.5, 7, 15, 16]) {
+		const effect = { type: "cometRain", targets: ["tree"], params: { headLength } }
+
+		assert.equal(Value.Check(EffectSchema, effect), [1, 7, 15].includes(headLength))
+	}
+})

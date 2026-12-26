@@ -1301,6 +1301,16 @@ function EffectColors({
 							<option value="random">Random color per comet</option>
 						</select>
 					</Field>
+					<Field label="White head length (pixels)">
+						<input
+							type="number"
+							required
+							min="1"
+							max="15"
+							value={params.headLength ?? 7}
+							onChange={(e) => update({ headLength: Number(e.target.value) })}
+						/>
+					</Field>
 					<Field label="Trail length (pixels)">
 						<input
 							type="number"

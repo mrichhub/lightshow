@@ -83,12 +83,21 @@ function compileCometRain(
 	const colors = (params.colors ?? [params.color ?? "#ffffff"]).map(colorRGB)
 	const duration = params.durationMs ?? 2000
 	const seed = params.seed ?? 1
+	const head = params.headLength ?? 7
 	const trail = params.trailLength ?? 15
 	const brightness = params.maxBrightness ?? 1
 	const count = params.cometCount
 	const spacing = duration / Math.ceil(columns / 4)
-	const fade = Float64Array.from({ length: trail + 1 }, (_, offset) => {
-		const remaining = 1 - offset / (trail + 1)
+	const length = head + trail
+	const center = Math.floor((head - 1) / 2)
+	const fade = Float64Array.from({ length }, (_, offset) => {
+		if (offset < head) {
+			const distance = center - Math.min(offset, head - 1 - offset)
+
+			return brightness * (1 - (0.45 * distance) / Math.max(1, center))
+		}
+
+		const remaining = (length - offset) / trail
 
 		return brightness * remaining * remaining
 	})
@@ -105,9 +114,9 @@ function compileCometRain(
 				? Math.floor(hash(key + 3) * colors.length)
 				: Math.max(0, Math.floor(start / 15000))
 		const color = colors[index % colors.length]!
-		const front = Math.round(progress * (levels + trail - 1))
+		const front = Math.round(progress * (levels + length - 2))
 
-		for (let offset = 0; offset <= trail; offset++) {
+		for (let offset = 0; offset < length; offset++) {
 			const level = levels - 1 - front + offset
 
 			if (level < 0 || level >= levels) continue
@@ -117,7 +126,7 @@ function compileCometRain(
 
 			// Overlapping comets share a string without dimming the brighter head.
 			for (let channel = 0; channel < 3; channel++) {
-				const value = offset === 0 ? 255 : color[channel]!
+				const value = offset < head ? 255 : color[channel]!
 
 				pixels[pixel + channel] = Math.max(
 					pixels[pixel + channel]!,
