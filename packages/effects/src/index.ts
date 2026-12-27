@@ -1,5 +1,6 @@
 import {
 	requiresCircularGeometry,
+	auroraDurationMs,
 	spiralDefaults,
 	validateEffectGeometry,
 	validateEffectParams,
@@ -177,6 +178,45 @@ function compileCometRain(
 	}
 }
 
+function compileAurora(
+	{ columns, levels }: CircularGeometry,
+	duration: number,
+	min: number,
+	max: number,
+): RenderEffect {
+	const cycle = 2 * Math.PI
+	const angles = Array.from({ length: columns }, (_, column) => (cycle * column) / columns)
+	const heights = Array.from({ length: levels }, (_, level) => (level + 0.5) / levels)
+
+	return (pixels, time) => {
+		const phase = cycle * ((time % duration) / duration)
+		let offset = 0
+
+		for (const angle of angles) {
+			// Integer harmonics keep the folds continuous around the tree and across loops.
+			const drift = angle - phase
+			const fold = Math.sin(3 * drift + 0.6 * Math.sin(angle + phase))
+			const crest = 0.58 + 0.2 * Math.sin(2 * drift) + 0.1 * fold
+			const intensity = 0.65 + 0.35 * Math.cos(5 * drift + phase)
+			const teal = 0.5 + 0.5 * Math.sin(drift + fold)
+			const violet = smoothstep((crest - 0.55) / 0.25)
+
+			for (const height of heights) {
+				const distance = height - crest
+				const curtain =
+					intensity * smoothstep(1 - Math.abs(distance) / (distance > 0 ? 0.13 : 0.48))
+				const rim = violet * smoothstep(1 - Math.abs(distance) / 0.09)
+				const glow = curtain * (1 - rim)
+				const brightness = min + (max - min) * Math.max(curtain, rim)
+
+				pixels[offset++] = byte(brightness * (6 + 10 * glow + 139 * rim))
+				pixels[offset++] = byte(brightness * (24 + 220 * glow + 46 * rim))
+				pixels[offset++] = byte(brightness * (120 + (150 * teal - 50) * glow + 135 * rim))
+			}
+		}
+	}
+}
+
 export function compileEffect(effect: Effect, geometry?: CircularGeometry): RenderEffect {
 	validateEffectParams(effect)
 	validateEffectGeometry(effect, geometry)
@@ -190,6 +230,20 @@ export function compileEffect(effect: Effect, geometry?: CircularGeometry): Rend
 	const seed = effect.params.seed ?? 1
 	const sparklePercent = effect.params.sparklePercent ?? 0
 	const sparkle = sparklePercent > 0 ? compileSparkle(sparklePercent, max, seed) : undefined
+	if (effect.type === "aurora") {
+		const aurora = compileAurora(
+			geometry!,
+			effect.params.durationMs ?? auroraDurationMs,
+			min,
+			max,
+		)
+
+		return (pixels, time, frameIndex) => {
+			aurora(pixels, time)
+			sparkle?.(pixels, frameIndex)
+		}
+	}
+
 	if (effect.type === "cometRain") {
 		const rain = compileCometRain(effect.params, geometry!)
 

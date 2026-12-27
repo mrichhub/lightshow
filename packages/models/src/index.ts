@@ -156,6 +156,8 @@ export function generateCircularLayout(
 
 export const Color = Type.String({ pattern: "^#[0-9a-fA-F]{6}$" })
 
+export const auroraDurationMs = 30000
+
 export const spiralDefaults = {
 	colorIntervalMs: 30000,
 	colorTransitionMs: 10000,
@@ -176,6 +178,7 @@ export const EffectSchema = Type.Object(
 					"gradient",
 					"spiral",
 					"snowfall",
+					"aurora",
 					"cometRain",
 				] as const
 			).map((v) => Type.Literal(v)),
@@ -243,6 +246,7 @@ export function requiresCircularGeometry(effect: Effect): boolean {
 		effect.type === "gradient" ||
 		effect.type === "spiral" ||
 		effect.type === "snowfall" ||
+		effect.type === "aurora" ||
 		effect.type === "cometRain"
 	)
 }

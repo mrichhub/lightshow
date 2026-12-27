@@ -505,6 +505,7 @@ test("sparkle overlays white for one frame on every effect, including across ren
 		"gradient",
 		"spiral",
 		"snowfall",
+		"aurora",
 		"cometRain",
 	] as const) {
 		const base = compileEffect({ type, targets: ["tree"], params }, geometry)
@@ -703,4 +704,32 @@ test("fixed comet counts replace finished flights immediately and allow shared s
 		compileEffect(effect, geometry)(replay, 19975)
 		assert.deepEqual(replay, pixels)
 	}
+})
+
+test("aurora wraps smoothly on the 20 by 47 tree and respects brightness", () => {
+	const effect: Effect = {
+		type: "aurora",
+		targets: ["tree"],
+		params: { durationMs: 30000, maxBrightness: 0.8 },
+	}
+
+	assert.throws(() => compileEffect(effect), /circular/)
+
+	const render = compileEffect(effect, { type: "circular", columns: 20, levels: 47 })
+
+	function frame(time: number) {
+		const pixels = new Uint8Array(940 * 3)
+
+		render(pixels, time)
+
+		return pixels
+	}
+
+	const start = frame(0)
+	const last = frame(29975)
+
+	assert.deepEqual(frame(30000), start)
+	assert.notDeepEqual(frame(7500), start)
+	assert.notDeepEqual(start.slice(0, 141), start.slice(141, 282))
+	assert.ok(start.every((value, i) => value <= 204 && Math.abs(value - last[i]!) < 30))
 })

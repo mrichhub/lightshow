@@ -4,6 +4,7 @@ import {
 	generateCircularLayout,
 	defaultGeneralSettings,
 	requiresCircularGeometry,
+	auroraDurationMs,
 	spiralDefaults,
 	type CircularLayoutInput,
 } from "@lightshow/models"
@@ -1521,7 +1522,14 @@ function Scenes({ snapshot, run }: Work) {
 										onChange={(e) =>
 											update(i, {
 												type: e.target.value as Effect["type"],
-												params: { ...effect.params, direction: undefined },
+												params: {
+													...effect.params,
+													direction: undefined,
+													durationMs:
+														e.target.value === "aurora"
+															? auroraDurationMs
+															: effect.params.durationMs,
+												},
 											})
 										}
 									>
@@ -1535,6 +1543,7 @@ function Scenes({ snapshot, run }: Work) {
 											"gradient",
 											"spiral",
 											"snowfall",
+											"aurora",
 											"cometRain",
 										].map((type) => (
 											<option key={type} value={type}>
@@ -1694,7 +1703,7 @@ function Scenes({ snapshot, run }: Work) {
 										/>
 									</Field>
 								)}
-								{effect.type !== "spiral" && effect.type !== "cometRain" && (
+								{!["spiral", "cometRain", "aurora"].includes(effect.type) && (
 									<>
 										<Field label="Color">
 											<input
@@ -1738,7 +1747,10 @@ function Scenes({ snapshot, run }: Work) {
 									<input
 										type="number"
 										min="50"
-										value={effect.params.durationMs ?? 2000}
+										value={
+											effect.params.durationMs ??
+											(effect.type === "aurora" ? auroraDurationMs : 2000)
+										}
 										onChange={(e) =>
 											update(i, {
 												params: {
